@@ -1,0 +1,194 @@
+[
+  {
+    "service": "sample-identity",
+    "level": "ERROR",
+    "message": "Invalid password for user login",
+    "metadata": {
+      "source": "logvision-sample"
+    }
+  },
+  {
+    "service": "sample-identity",
+    "level": "ERROR",
+    "message": "Incorrect password during authentication",
+    "metadata": {
+      "source": "logvision-sample"
+    }
+  },
+  {
+    "service": "sample-identity",
+    "level": "ERROR",
+    "message": "Login failed because of wrong password",
+    "metadata": {
+      "source": "logvision-sample"
+    }
+  },
+  {
+    "service": "sample-identity",
+    "level": "ERROR",
+    "message": "Authentication rejected due to invalid password",
+    "metadata": {
+      "source": "logvision-sample"
+    }
+  },
+  {
+    "service": "sample-identity",
+    "level": "ERROR",
+    "message": "Неверный пароль при входе пользователя",
+    "metadata": {
+      "source": "logvision-sample"
+    }
+  },
+  {
+    "service": "sample-identity",
+    "level": "ERROR",
+    "message": "Ошибка входа из-за неправильного пароля",
+    "metadata": {
+      "source": "logvision-sample"
+    }
+  },
+  {
+    "service": "sample-identity",
+    "level": "ERROR",
+    "message": "Provided password was incorrect",
+    "metadata": {
+      "source": "logvision-sample"
+    }
+  },
+  {
+    "service": "sample-identity",
+    "level": "ERROR",
+    "message": "Login rejected, wrong user password",
+    "metadata": {
+      "source": "logvision-sample"
+    }
+  },
+  {
+    "service": "sample-storage",
+    "level": "ERROR",
+    "message": "Disk space exhausted on storage volume",
+    "metadata": {
+      "source": "logvision-sample"
+    }
+  },
+  {
+    "service": "sample-storage",
+    "level": "ERROR",
+    "message": "Failed to save file because disk is full",
+    "metadata": {
+      "source": "logvision-sample"
+    }
+  },
+  {
+    "service": "sample-storage",
+    "level": "ERROR",
+    "message": "Out of disk space while writing file",
+    "metadata": {
+      "source": "logvision-sample"
+    }
+  },
+  {
+    "service": "sample-storage",
+    "level": "ERROR",
+    "message": "Disk is full, cannot write file",
+    "metadata": {
+      "source": "logvision-sample"
+    }
+  },
+  {
+    "service": "sample-storage",
+    "level": "ERROR",
+    "message": "Недостаточно места на диске для записи файла",
+    "metadata": {
+      "source": "logvision-sample"
+    }
+  },
+  {
+    "service": "sample-storage",
+    "level": "ERROR",
+    "message": "Диск заполнен, запись файла невозможна",
+    "metadata": {
+      "source": "logvision-sample"
+    }
+  },
+  {
+    "service": "sample-storage",
+    "level": "ERROR",
+    "message": "No space left on storage disk",
+    "metadata": {
+      "source": "logvision-sample"
+    }
+  },
+  {
+    "service": "sample-storage",
+    "level": "ERROR",
+    "message": "Cannot store backup on full disk",
+    "metadata": {
+      "source": "logvision-sample"
+    }
+  },
+  {
+    "service": "sample-mailer",
+    "level": "ERROR",
+    "message": "SMTP email delivery failed",
+    "metadata": {
+      "source": "logvision-sample"
+    }
+  },
+  {
+    "service": "sample-mailer",
+    "level": "ERROR",
+    "message": "Failed to send email through SMTP",
+    "metadata": {
+      "source": "logvision-sample"
+    }
+  },
+  {
+    "service": "sample-mailer",
+    "level": "ERROR",
+    "message": "SMTP server rejected email delivery",
+    "metadata": {
+      "source": "logvision-sample"
+    }
+  },
+  {
+    "service": "sample-mailer",
+    "level": "ERROR",
+    "message": "Mail delivery failed on outgoing SMTP connection",
+    "metadata": {
+      "source": "logvision-sample"
+    }
+  },
+  {
+    "service": "sample-mailer",
+    "level": "ERROR",
+    "message": "Не удалось отправить письмо через SMTP",
+    "metadata": {
+      "source": "logvision-sample"
+    }
+  },
+  {
+    "service": "sample-mailer",
+    "level": "ERROR",
+    "message": "Ошибка отправки почты на SMTP сервере",
+    "metadata": {
+      "source": "logvision-sample"
+    }
+  },
+  {
+    "service": "sample-mailer",
+    "level": "ERROR",
+    "message": "Outgoing SMTP mail delivery failure",
+    "metadata": {
+      "source": "logvision-sample"
+    }
+  },
+  {
+    "service": "sample-mailer",
+    "level": "ERROR",
+    "message": "Email rejected by SMTP server",
+    "metadata": {
+      "source": "logvision-sample"
+    }
+  }
+]
