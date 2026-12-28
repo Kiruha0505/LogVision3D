@@ -5,5 +5,6 @@ RUN npm ci --no-audit --no-fund
 COPY . .
 RUN npm run build
 FROM nginx:alpine
+COPY http.inc /etc/nginx/listen.inc
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /app/dist /usr/share/nginx/html

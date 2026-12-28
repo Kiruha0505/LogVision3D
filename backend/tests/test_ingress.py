@@ -1,9 +1,9 @@
 import json
+
 import pytest
+from app import ingress, main
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-
-from app import ingress, main
 
 
 @pytest.fixture
@@ -14,7 +14,9 @@ def source(monkeypatch):
     app.include_router(ingress.router)
     app.include_router(main.public)
     captured = []
-    monkeypatch.setattr(main.db.bus, "xlen", lambda *_: 0)
+    monkeypatch.setattr(
+        main.db.bus, "eval", lambda *args: captured.extend(json.loads(args[-1])) or 1
+    )
     monkeypatch.setattr(
         main.db.bus, "xadd", lambda k, v: captured.extend(json.loads(v["batch"]))
     )
@@ -46,7 +48,7 @@ def test_json_secrets():
 
 
 def test_token_and_registration(source):
-    client, h, out = source
+    client, _h, out = source
     for url in ["/v1/logs", "/api/v1/logs"]:
         for headers in [{}, {"Authorization": "Bearer invalid"}]:
             assert client.post(url, headers=headers, json={}).status_code == 401
@@ -99,7 +101,7 @@ def test_native_and_full_queue(source, monkeypatch):
     c, h, out = source
     row = dict(service="api", level="WARN", message="test")
     assert c.post("/api/v1/logs", headers=h, json=row).status_code == 202
-    monkeypatch.setattr(main.db.bus, "xlen", lambda *_: 500)
+    monkeypatch.setattr(main.db.bus, "eval", lambda *_: 0)
     assert c.post("/api/v1/logs", headers=h, json=row).status_code == 503
     assert len(out) == 1
 
@@ -115,3 +117,24 @@ def test_native_and_full_queue(source, monkeypatch):
 )
 def test_plain_file_levels(line, expected):
     assert ingress.level({"body": {"stringValue": line}}) == expected
+
+
+def test_live_batch_bound(source):
+    _,_,out=source
+    row=dict(service="api",level="ERROR",message="a"*3900)
+    with pytest.raises(main.HTTPException) as error:
+        main.enqueue([row] * 1100)
+    assert error.value.status_code == 413 and not out
+
+
+def test_secure_session_cookie(monkeypatch):
+    from app import accounts
+    from starlette.requests import Request
+    from starlette.responses import Response
+    monkeypatch.setenv("SECURE_COOKIE","1")
+    monkeypatch.setattr(accounts.db.bus,"set",lambda *a,**kw: None)
+    monkeypatch.setattr(accounts,"profile",lambda uid: {})
+    response=Response()
+    accounts.start("demo",Request({"type":"http","headers":[],"scheme":"http","path":"/"}),response)
+    cookie=response.headers["set-cookie"].lower()
+    assert all(x in cookie for x in ("secure","httponly","samesite=strict"))

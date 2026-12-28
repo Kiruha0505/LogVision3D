@@ -160,8 +160,10 @@ def run():
             if time.monotonic() >= deadline:
                 analyzer.refresh()
                 deadline = time.monotonic() + db.REFRESH
-            if len(records) < 20:
-                time.sleep(2)
+            if not records:
+                time.sleep(0.25)
+            elif len(records) < 20:
+                time.sleep(0.5)
         except Exception as error:  # noqa: BLE001 — сохраняем задание и повторяем цикл после сбоя модели
             traceback.print_exc()
             try:

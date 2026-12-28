@@ -1,0 +1,11 @@
+# Docker Compose 2.24.4+. Replace the HTTP binding entirely.
+services:
+  backend:
+    environment:
+      SECURE_COOKIE: "1"
+  frontend:
+    ports: !override
+      - "127.0.0.1:${TLS_PORT:-3443}:443"
+    volumes:
+      - ./tls:/etc/logvision/tls:ro
+      - ./frontend/https.inc:/etc/nginx/listen.inc:ro

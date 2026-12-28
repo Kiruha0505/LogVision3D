@@ -1,11 +1,8 @@
-import json
 import asyncio
+import json
 import secrets
 import time
 from contextlib import asynccontextmanager
-
-from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
 
 import psycopg
 import redis.asyncio as redis
@@ -19,9 +16,11 @@ from fastapi import (
     WebSocket,
     WebSocketDisconnect,
 )
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
-from . import storage as db
 from . import accounts, ingress
+from . import storage as db
 from .admin import router as admin_router
 from .dashboards import router as dashboards
 from .generator import SCENARIOS
@@ -36,7 +35,6 @@ async def lifespan(app):
 
 
 app = FastAPI(title="LogVision 3D", version="1.0", lifespan=lifespan)
-
 
 
 @app.exception_handler(RequestValidationError)
@@ -87,9 +85,23 @@ def ingest(logs: Log | list[Log]):
 
 
 def enqueue(rows):
-    if ingress.LIVE and db.bus.xlen(db.STREAM) >= 500:
-        raise HTTPException(503, "Queue full", headers={"Retry-After": "5"})
-    db.bus.xadd(db.STREAM, {"batch": json.dumps(rows, ensure_ascii=False)})
+    batch = json.dumps(rows, ensure_ascii=False).encode()
+    if ingress.LIVE:
+        if len(batch) > 4 * 1024 * 1024:
+            raise HTTPException(413, "Split batch")
+        # Check and append in one Redis operation, even under concurrent POSTs.
+        added = db.bus.eval(
+            """if redis.call('XLEN',KEYS[1]) >= 128 then return 0 end
+               redis.call('XADD',KEYS[1],'*','batch',ARGV[1])
+               return 1""",
+            1,
+            db.STREAM,
+            batch,
+        )
+        if not added:
+            raise HTTPException(503, "Queue full", headers={"Retry-After": "5"})
+    else:
+        db.bus.xadd(db.STREAM, {"batch": batch.decode()})
     db.bus.set("last_ingest", str(int(time.time() * 1000)))
     db.bus.set("received", "1")
     return {"accepted": len(rows), "ids": [r["id"] for r in rows]}

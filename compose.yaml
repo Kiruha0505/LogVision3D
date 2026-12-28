@@ -1,8 +1,11 @@
 name: lvcommunity
 x-app: &app
-  image: lv-community-app:local
+  image: ${COMPOSE_PROJECT_NAME:-lvcommunity}-app:local
   pull_policy: never
   restart: unless-stopped
+  user: "10001:10001"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
   environment: &common
     LOGVISION_MODE: ${LOGVISION_MODE:?Run setup.py}
     REDIS_URL: redis://:${REDIS_PASSWORD:?Run setup.py}@redis:6379/0
@@ -50,6 +53,7 @@ services:
     mem_limit: 2g
   backend:
     <<: *app
+    command: ["uvicorn","app.main:app","--host","0.0.0.0","--port","8000","--no-access-log","--no-server-header"]
     build: ./backend
     pull_policy: build
     environment:
@@ -72,6 +76,9 @@ services:
   generator:
     profiles: [demo]
     <<: *app
+    environment:
+      REDIS_URL: redis://:${REDIS_PASSWORD:?Run setup.py}@redis:6379/0
+      API_URL: http://backend:8000
     command: python -m app.generator
     depends_on:
       backend: {condition: service_healthy}
@@ -83,7 +90,7 @@ services:
     ports: ["127.0.0.1:${WEB_PORT:-3100}:80"]
   permissions:
     depends_on: [backend]
-    image: lv-community-app:local
+    image: ${COMPOSE_PROJECT_NAME:-lvcommunity}-app:local
     pull_policy: never
     profiles: [files]
     network_mode: none

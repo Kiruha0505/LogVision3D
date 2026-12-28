@@ -358,6 +358,7 @@ def test_realtime_delivery():
         connect(
             HOST.replace("http", "ws", 1) + "/ws/metrics",
             proxy=None,
+            origin=HOST,
             additional_headers={"Cookie": "lv_session=" + client.cookies["lv_session"]},
         ) as ws,
     ):

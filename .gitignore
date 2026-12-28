@@ -13,3 +13,9 @@ __pycache__/
 backend/model/
 .local/
 *.tsbuildinfo
+
+tls/
+*.key
+*.pem
+*.pfx
+compose.override.yaml

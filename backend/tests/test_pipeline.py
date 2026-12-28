@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 
 def test_ingestion(monkeypatch):
+    monkeypatch.setattr(main.ingress, "LIVE", False)
     entries = []
     monkeypatch.setitem(main.app.dependency_overrides, main.ingestion_access, lambda: None)
     monkeypatch.setattr(main.db.bus, "xadd", lambda key, data: entries.append(data))
