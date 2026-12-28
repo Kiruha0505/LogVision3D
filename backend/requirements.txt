@@ -4,7 +4,7 @@ httpx==0.28.1
 pydantic==2.12.4
 redis==6.4.0
 psycopg[binary]==3.2.12
-numpy==2.2.6
+numpy==2.5.5
 scikit-learn==1.7.2
 onnxruntime==1.23.2
 tokenizers==0.22.1
