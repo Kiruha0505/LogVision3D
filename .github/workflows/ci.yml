@@ -1,0 +1,51 @@
+name: CI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, "release/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Validate demo, live, file collector and TLS configuration
+        run: |
+          python3 setup.py live
+          mv .env live.env
+          docker compose --env-file live.env --profile files -f compose.yaml -f compose.tls.yaml config --quiet
+          python3 setup.py demo
+          docker compose config --quiet
+      - name: Build TypeScript, Nginx and Python images
+        run: docker compose up -d --build --wait --wait-timeout 180
+      - name: Check packages and wait for analyzed events
+        run: |
+          docker compose exec -T backend python -m pip check
+          docker compose exec -T backend python - <<'PY'
+          import time
+          from app import storage as db
+          for _ in range(60):
+              if (db.snapshot() or {}).get("buckets"):
+                  break
+              time.sleep(2)
+          else:
+              raise SystemExit("No demo events in latest snapshot")
+          PY
+      - name: Run unit and integration tests
+        run: docker compose exec -T -e LIVE_URL=http://frontend backend python -m pytest -q -p no:cacheprovider tests
+      - name: Show service status
+        if: failure()
+        run: docker compose ps -a
+      - name: Stop disposable stack
+        if: always() && hashFiles('.env') != ''
+        run: docker compose down --volumes
