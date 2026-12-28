@@ -1,5 +1,7 @@
 # LogVision 3D quick start
 
+LogVision 3D is available under the [MIT License](../LICENSE). Only collect and process logs you are authorized to access. Read the [responsible use notice](../DISCLAIMER.md#responsible-use) before connecting real systems.
+
 Run on a trusted host with Docker Compose v2, Linux containers, Python 3.10+ and an x86-64 CPU with AVX2. Initial builds download a [multilingual MiniLM model](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2). Inference runs locally. The UI is in Russian.
 
 ```sh
