@@ -186,3 +186,18 @@ header {
     width: 100%;
   }
 }
+
+.access-help {
+  line-height: 1.55;
+  font-size: 14px;
+  color: #40584c;
+  overflow-wrap: anywhere;
+}
+.access-help summary {
+  cursor: pointer;
+  color: #16634d;
+  margin-top: 8px;
+}
+.login-card form {
+  min-width: 0;
+}

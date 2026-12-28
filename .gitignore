@@ -12,6 +12,7 @@ __pycache__/
 *.log
 backend/model/
 .local/
+first-admin.txt
 *.tsbuildinfo
 
 tls/

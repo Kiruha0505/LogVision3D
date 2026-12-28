@@ -19,7 +19,7 @@ from fastapi import (
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from . import accounts, ingress
+from . import access, accounts, ingress
 from . import storage as db
 from .admin import router as admin_router
 from .dashboards import router as dashboards
@@ -31,6 +31,8 @@ from .summary import summarize
 @asynccontextmanager
 async def lifespan(app):
     db.setup()
+    if ingress.LIVE:
+        access.seed()
     yield
 
 
@@ -49,6 +51,8 @@ if ingress.LIVE:
 
 public = APIRouter(prefix="/api/v1")
 public.include_router(accounts.router)
+if ingress.LIVE:
+    public.include_router(access.router)
 api = APIRouter(prefix="/api/v1", dependencies=[Depends(accounts.current)])
 api.include_router(dashboards)
 api.include_router(admin_router)
