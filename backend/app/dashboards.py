@@ -212,7 +212,7 @@ def share(uid: UUID, user: User, body: Grant):
         if not board["author"]:
             raise HTTPException(422, "Общий дашборд уже доступен всем")
         target = conn.execute(
-            "SELECT id FROM accounts WHERE username=%s", (body.username.lower(),)
+            "SELECT id FROM accounts WHERE username=%s AND NOT pending AND NOT blocked", (body.username.lower(),)
         ).fetchone()
         if not target:
             raise HTTPException(

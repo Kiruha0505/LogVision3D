@@ -65,7 +65,15 @@ def setup():
                      ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'developer'
                        CHECK (role IN ('admin','developer','observer')),
                      ADD COLUMN IF NOT EXISTS blocked BOOLEAN NOT NULL DEFAULT false,
+                     ADD COLUMN IF NOT EXISTS pending BOOLEAN NOT NULL DEFAULT false,
                      ADD COLUMN IF NOT EXISTS epoch BIGINT NOT NULL DEFAULT 0""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS access_codes (
+            id UUID PRIMARY KEY, digest BYTEA UNIQUE NOT NULL,
+            kind TEXT NOT NULL CHECK(kind IN ('setup','invite','activate','reset')),
+            username TEXT UNIQUE NOT NULL, role TEXT NOT NULL,
+            issuer UUID REFERENCES accounts(id) ON DELETE CASCADE, issuer_epoch BIGINT,
+            subject UUID REFERENCES accounts(id) ON DELETE CASCADE, subject_epoch BIGINT,
+            expires TIMESTAMPTZ NOT NULL)""")
         conn.execute("""CREATE TABLE IF NOT EXISTS audit (
                      id BIGSERIAL PRIMARY KEY, ts TIMESTAMPTZ NOT NULL DEFAULT now(),
                      actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL)""")

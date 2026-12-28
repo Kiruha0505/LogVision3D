@@ -9,22 +9,48 @@ export default function AccountGate({
   children: (account: Account, logout: () => void) => ReactNode;
 }) {
   const [account, set] = useState<Account | null>();
-  const [allow, setAllow] = useState(false);
+  type Page = "login" | "register" | "setup" | "join" | "reset";
+  const [mode, setMode] = useState<"demo" | "live" | "first">();
+  const [page, change] = useState<Page>("login");
+  const [notice, notify] = useState("");
+  const register = page !== "login";
+  const coded = register && page !== "register";
+  function switchPage(next: Page) {
+    change(next);
+    show(false);
+    notify("");
+    fail("");
+  }
   useEffect(() => {
-    fetch("/api/v1/demo")
-      .then((r) => r.json())
-      .then((d) => setAllow(!d.live && !!d.scenarios))
-      .catch(() => setAllow(false))
+    let active = true;
+    async function init() {
+      const mode = await request("/api/v1/demo");
+      if (!mode.ok) throw Error();
+      const data = await mode.json();
+      if (data.live) {
+        const res = await request("/api/v1/auth/setup");
+        if (!res.ok) throw Error();
+        const { first } = await res.json();
+        if (!active) return;
+        setMode(first ? "first" : "live");
+        if (first) change("setup");
+      } else if (active && data.scenarios) setMode("demo");
+    }
+    init().catch(() => {
+      if (active) fail("Не удалось определить режим. Обновите страницу.");
+    });
+    return () => {
+      active = false;
+    };
   }, []);
-  const [register, toggle] = useState(false),
-    [busy, lock] = useState(false),
+  const [busy, lock] = useState(false),
     [visible, show] = useState(false);
   const [error, fail] = useState("");
   function enter(user: Account | null) {
     identify(user?.id ?? "");
     set(user);
     show(false);
-    toggle(false);
+    if (user) change("login");
   }
   useEffect(() => {
     function expired() {
@@ -98,26 +124,44 @@ export default function AccountGate({
           <p>Личные дашборды, общий журнал событий и 3D-карта инцидентов.</p>
         </section>
         <form
+          key={page}
           onSubmit={async (e) => {
             e.preventDefault();
+            const data = new FormData(e.currentTarget);
+            notify("");
+            if (coded && data.get("repeat") !== data.get("password")) {
+              fail("Пароли не совпадают");
+              return;
+            }
             lock(true);
             fail("");
-            const data = new FormData(e.currentTarget);
             try {
               const res = await request(
-                "/api/v1/auth/" + (register ? "register" : "login"),
+                "/api/v1/auth/" + (coded ? "redeem" : page),
                 {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({
                     username: data.get("username"),
                     password: data.get("password"),
+                    ...(coded
+                      ? { kind: page, code: String(data.get("code")).trim() }
+                      : {}),
                   }),
                 },
               );
+              if (res.status === 429) {
+                fail("Слишком много попыток. Попробуйте позже.");
+                return;
+              }
               const result = await res.json();
-              if (res.ok) enter(result);
-              else
+              if (res.ok && page === "reset") {
+                switchPage("login");
+                notify("Пароль изменён. Войдите с новым паролем.");
+              } else if (res.ok) {
+                if (coded) setMode("live");
+                enter(result);
+              } else
                 fail(
                   typeof result.detail === "string"
                     ? result.detail
@@ -130,7 +174,61 @@ export default function AccountGate({
             }
           }}
         >
-          <h1>{register ? "Регистрация" : "Вход в LogVision"}</h1>
+          <h1>
+            {
+              {
+                login: "Вход в LogVision",
+                register: "Регистрация",
+                setup: "Первый администратор",
+                join: "Вход по приглашению",
+                reset: "Новый пароль",
+              }[page]
+            }
+          </h1>
+          {notice && <p role="status">{notice}</p>}
+          {page === "setup" && (
+            <div className="access-help">
+              Придумайте логин и пароль. Код владельца находится на сервере в{" "}
+              <code>.local/first-admin.txt</code>. После входа удалите файл.
+              <details>
+                <summary>Нет файла или код истёк?</summary>На сервере из папки
+                проекта выполните{" "}
+                <code>docker compose exec backend python -m app.owner</code>.
+                Новый код действует 24 часа.
+              </details>
+            </div>
+          )}
+          {page === "join" && (
+            <div className="access-help">
+              Введите логин и код, полученные от администратора. Пароль задайте
+              сами.
+            </div>
+          )}
+          {page === "reset" && (
+            <div className="access-help">
+              Получите у администратора код на 15 минут. После смены пароля все
+              прежние сеансы завершатся.
+              <details>
+                <summary>Вы администратор?</summary>В консоли сервера выполните{" "}
+                <code>
+                  docker compose exec backend python -m app.owner --reset LOGIN
+                </code>
+                , заменив LOGIN своим логином.
+              </details>
+            </div>
+          )}
+          {coded && (
+            <label>
+              Одноразовый код
+              <input
+                name="code"
+                type="password"
+                autoComplete="one-time-code"
+                required
+                maxLength={64}
+              />
+            </label>
+          )}
           <label>
             Логин
             <input
@@ -142,7 +240,7 @@ export default function AccountGate({
               title="От 3 до 32 символов · латиница, цифры, точка, дефис или подчёркивание"
             />
           </label>
-          {register && (
+          {(page === "register" || page === "setup") && (
             <small>
               3–32 символа · латиница, цифры, точка, дефис или подчёркивание. По
               этому логину вам смогут открыть доступ.
@@ -155,7 +253,7 @@ export default function AccountGate({
                 name="password"
                 type={visible ? "text" : "password"}
                 required
-                minLength={10}
+                minLength={coded ? 15 : 10}
                 maxLength={128}
                 autoComplete={register ? "new-password" : "current-password"}
               />
@@ -168,23 +266,62 @@ export default function AccountGate({
               </button>
             </span>
           </label>
-          {register && <small>От 10 до 128 символов</small>}
+          {register && <small>От {coded ? 15 : 10} до 128 символов</small>}
+          {coded && (
+            <label>
+              Повторите пароль
+              <input
+                name="repeat"
+                type="password"
+                required
+                maxLength={128}
+                autoComplete="new-password"
+              />
+            </label>
+          )}
           {error && <p role="alert">{error}</p>}
           <button className="db-primary control" disabled={busy}>
-            {register ? "Создать аккаунт" : "Войти"}
+            {
+              {
+                login: "Войти",
+                register: "Создать аккаунт",
+                setup: "Создать администратора",
+                join: "Активировать аккаунт",
+                reset: "Сохранить пароль",
+              }[page]
+            }
             <ArrowRight />
           </button>
-          {allow && <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              toggle(!register);
-              fail("");
-              show(false);
-            }}
-          >
-            {register ? "Уже есть аккаунт? Войти" : "Зарегистрироваться"}
-          </button>}
+          {(["login", "setup", "register", "join", "reset"] as Page[])
+            .filter(
+              (next) =>
+                next !== page &&
+                (next === "login" ||
+                  (page === "login" &&
+                    (next === "setup"
+                      ? mode === "first"
+                      : next === "register"
+                        ? mode === "demo"
+                        : mode === "live"))),
+            )
+            .map((next) => (
+              <button
+                key={next}
+                type="button"
+                disabled={busy}
+                onClick={() => switchPage(next)}
+              >
+                {
+                  {
+                    login: "Вернуться ко входу",
+                    setup: "Создать администратора",
+                    register: "Зарегистрироваться",
+                    join: "У меня есть приглашение",
+                    reset: "Забыли пароль?",
+                  }[next]
+                }
+              </button>
+            ))}
         </form>
       </div>
     </div>

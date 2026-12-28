@@ -39,7 +39,7 @@ def resolve_session(value):
     uid = UUID(raw)
     with psycopg.connect(db.PG) as conn:
         row = conn.execute(
-            "SELECT role,epoch FROM accounts WHERE id=%s AND NOT blocked", (uid,)
+            "SELECT role,epoch FROM accounts WHERE id=%s AND NOT blocked AND NOT pending", (uid,)
         ).fetchone()
     if row and str(row[1]) == (epoch or "0"):
         return uid, row[0]
@@ -149,7 +149,7 @@ def login(body: Credentials, request: Request, response: Response):
     limit("login:" + name)
     with psycopg.connect(db.PG) as conn:
         row = conn.execute(
-            "SELECT id, salt, digest, blocked, epoch FROM accounts WHERE username=%s",
+            "SELECT id, salt, digest, blocked, epoch FROM accounts WHERE username=%s AND NOT pending",
             (name,),
         ).fetchone()
     digest = derive(body.password, row[1] if row else bytes(16))

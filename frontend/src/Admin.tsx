@@ -6,9 +6,11 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { request, num, type Account, type Demo } from "./api";
+import Access from "./Access";
 import "./admin.css";
 
 type Member = Pick<Account, "id" | "username" | "role"> & {
+  pending: boolean;
   blocked: boolean;
   boards: number;
 };
@@ -190,7 +192,7 @@ function Health({
     </>
   );
 }
-function Users({ self }: { self: string }) {
+function Users({ self, live }: { self: string; live: boolean }) {
   const [rows, set] = useState<Member[]>([]),
     [query, filter] = useState(""),
     [busy, lock] = useState(false),
@@ -242,6 +244,7 @@ function Users({ self }: { self: string }) {
         ими. Администратор управляет всей системой и видит все дашборды.
       </p>
       {error && <p role="alert">{error}</p>}
+      {live && <Access members={rows} reload={load} />}
       <div className="scroll">
         <table>
           <thead>
@@ -264,7 +267,7 @@ function Users({ self }: { self: string }) {
                   </td>
                   <td>
                     <select
-                      disabled={busy || m.id === self}
+                      disabled={busy || m.id === self || m.pending}
                       aria-label={"Роль " + m.username}
                       value={m.role}
                       onChange={(e) =>
@@ -279,7 +282,7 @@ function Users({ self }: { self: string }) {
                     </select>
                   </td>
                   <td>{m.boards}</td>
-                  <td>{m.blocked ? "Заблокирован" : "Активен"}</td>
+                  <td>{m.blocked ? "Заблокирован" : m.pending ? "Ждёт активации" : "Активен"}</td>
                   <td>
                     {m.id !== self && (
                       <button
@@ -504,7 +507,7 @@ export default function Admin({
       {tab === 0 ? (
         <Health {...{ demo, emulator, boards }} />
       ) : tab === 1 ? (
-        <Users self={account.id} />
+        <Users self={account.id} live={!!demo?.live} />
       ) : tab === 2 ? (
         <Settings />
       ) : (

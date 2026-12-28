@@ -34,7 +34,7 @@ class Options(BaseModel):
 @router.get("/users")
 def users(user: Admin):
     with psycopg.connect(db.PG, row_factory=dict_row) as conn:
-        return conn.execute("""SELECT a.id,a.username,a.role,a.blocked,count(d.id) AS boards
+        return conn.execute("""SELECT a.id,a.username,a.role,a.blocked,a.pending,count(d.id) AS boards
            FROM accounts a LEFT JOIN dashboards d ON d.owner=a.id
            GROUP BY a.id ORDER BY username""").fetchall()
 
@@ -52,11 +52,12 @@ def update_user(uid: UUID, body: Change, user: Admin):
             raise HTTPException(403, "Недостаточно прав")
         row = conn.execute(
             """UPDATE accounts SET role=%s,blocked=%s,epoch=epoch+1
-            WHERE id=%s RETURNING username""",
-            (body.role, body.blocked, uid),
+            WHERE id=%s AND (NOT pending OR role=%s) RETURNING username""",
+            (body.role, body.blocked, uid, body.role),
         ).fetchone()
         if not row:
             raise HTTPException(404, "Пользователь не найден")
+        conn.execute("DELETE FROM access_codes WHERE subject=%s OR issuer=%s", (uid, uid))
         if body.role != "admin":
             conn.execute(
                 """UPDATE accounts SET home=NULL WHERE id=%s AND home IN

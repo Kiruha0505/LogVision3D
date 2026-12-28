@@ -58,6 +58,8 @@ services:
     pull_policy: build
     environment:
       <<: *common
+      FIRST_ADMIN_SHA256: ${FIRST_ADMIN_SHA256:-}
+      FIRST_ADMIN_UNTIL: ${FIRST_ADMIN_UNTIL:-}
       SECURE_COOKIE: ${SECURE_COOKIE:-0}
       INGEST_TOKEN: ${INGEST_TOKEN:?Run setup.py}
     depends_on:
