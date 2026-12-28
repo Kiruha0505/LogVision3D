@@ -1,8 +1,20 @@
-# LogVision 3D
+<p align="center"><img src="docs/mark.svg" width="72" alt=""></p>
+<h1 align="center">LogVision 3D</h1>
+<p align="center"><strong>От потока логов к карте инцидентов</strong></p>
+<p align="center">
+  <a href="https://github.com/Kiruha0505/LogVision3D/actions/workflows/ci.yml"><img src="https://github.com/Kiruha0505/LogVision3D/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/Kiruha0505/LogVision3D/releases"><img src="https://img.shields.io/github/v/release/Kiruha0505/LogVision3D?include_prereleases&amp;color=168477" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-168477" alt="MIT"></a>
+  <img src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&amp;logoColor=white" alt="Python 3.12">
+  <img src="https://img.shields.io/badge/React-19-172536?logo=react" alt="React 19">
+  <img src="https://img.shields.io/badge/Docker-Compose-1866cb?logo=docker&amp;logoColor=white" alt="Docker Compose">
+</p>
 
 Self-hosted log analysis for small teams. Group similar messages across languages, rank incidents and inspect the original events. Runs on CPU with a local MiniLM model. [English quick start](docs/english.md).
 
 LogVision помогает дежурному разработчику выбрать, с какой ошибки начать диагностику. Откройте группу на карте, сравните сервисы и перейдите к журналу одной операции по `trace_id`. Например, при сбое платежа можно проверить, появились ли тайм-ауты базы данных раньше ошибок шлюза.
+
+[Запустить демо](#запуск-за-несколько-шагов) · [Свои журналы](#свои-журналы) · [Архитектура](#как-это-устроено) · [Производительность](#производительность) · [English](docs/english.md)
 
 ![Карта инцидентов на синтетических данных](docs/map.jpg)
 
@@ -39,6 +51,19 @@ docker compose exec backend python -m app.create_admin
 
 **Граница применения.** Один экземпляр рассчитан на одну доверенную команду. Все пользователи видят общий журнал. Доступ по умолчанию ограничен локальным компьютером. Перед передачей данных компании прочитайте [ограничения и требования к защите](SECURITY.md).
 
+## Возможности
+
+| Задача | Как решается |
+|---|---|
+| Понять, какие ошибки повторяются | Модель группирует близкие по смыслу русские и английские сообщения. Размер сферы отражает приоритет группы |
+| Проследить один сбой | Журнал связывает записи разных сервисов по общему идентификатору запроса |
+| Оценить динамику | Аналитика сравнивает два соседних периода и показывает распределение событий |
+| Сохранить рабочий обзор | Конструктор собирает графики в личный дашборд, которым можно поделиться с командой |
+
+| Журнал событий | Аналитика |
+|:---:|:---:|
+| [![Журнал](docs/journal.jpg)](docs/journal.jpg) | [![Аналитика](docs/analytics.jpg)](docs/analytics.jpg) |
+
 ## Как работать
 
 1. **Обзор.** Выберите интервал и сервис. Большие сферы обозначают группы с высоким баллом. Сначала проверьте P1. Балл зависит от уровней, частоты, роста, давности и важности сервиса. Особые веса для payment, database и auth заданы в `backend/app/summary.py`.
@@ -49,13 +74,46 @@ docker compose exec backend python -m app.create_admin
 
 ## Как это устроено
 
+```mermaid
+flowchart LR
+    Files["Файлы *.log"] --> Collector["OpenTelemetry Collector"]
+    Collector -->|OTLP/HTTP| API["FastAPI"]
+    Agent["Приложение или эмулятор"] -->|JSON| API
+    UI["React + Three.js"] <-->|"HTTP и WebSocket"| Proxy["Nginx"]
+    Proxy <--> API
+    API -->|Пакеты| Queue["Redis Streams"]
+    Queue --> Worker["MiniLM + HDBSCAN"]
+    Worker --> CH[("ClickHouse")]
+    Worker --> PG[("PostgreSQL")]
+    Worker -->|Снимок| Cache["Redis Pub/Sub и кеш"]
+    Cache --> API
+    API <--> PG
+    API -->|Чтение| CH
+```
+
+Схема показывает логический путь данных. Внешние агенты подключаются через Nginx. Внутренние сервисы Compose обращаются к API напрямую.
+
 Nginx обслуживает React, TypeScript и Three.js. FastAPI проверяет входные сообщения, маскирует распознанные секреты и отправляет пакет в Redis Streams. Фоновый Python-процесс записывает события в ClickHouse. PostgreSQL хранит аккаунты, панели, снимки и аудит. После публикации снимка браузер получает сигнал по WebSocket.
 
 Worker анализирует до 1500 наиболее частых шаблонов WARN, ERROR и CRITICAL за час. Многоязычная MiniLM через ONNX Runtime строит векторы из 384 чисел. HDBSCAN выделяет группы. В основном режиме t-SNE нужен для визуализации. Сравнительный режим группирует уже по трём координатам. По умолчанию нужны минимум четыре разных шаблона, поэтому повторы одной ошибки могут остаться выбросами.
 
+## Производительность
+
+В [коротком тесте на синтетических данных](docs/load.md) система приняла 63 000 событий за три серии по 30 секунд. На ступени 1 500 событий/с 95% пакетов получили подтверждение за 32 мс или быстрее. Последний полный снимок появился через 10,67 с после отправки. Проверка проводилась до обновления зависимостей. Эти цифры не определяют длительную пропускную способность.
+
 ## Статус
 
 Проект для локального пилота. Нет гарантии однократной доставки или изоляции нескольких организаций. Проверяйте выводы системы по исходным событиям перед изменением рабочей инфраструктуры.
+
+### Планы
+
+- Отдельные ключи для источников с возможностью отзыва.
+- Проверка восстановления из резервной копии и устранение дублей при повторах.
+- Длительные тесты с высокой долей новых шаблонов и несколькими операторами.
+
+## Разработка
+
+[Как внести изменения](CONTRIBUTING.md) · [Правила общения](CODE_OF_CONDUCT.md) · [История версий](CHANGELOG.md) · [Совместимость зависимостей](docs/compatibility.md) · [Сообщить об ошибке](https://github.com/Kiruha0505/LogVision3D/issues/new/choose)
 
 ## Лицензия
 
