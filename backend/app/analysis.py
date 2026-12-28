@@ -1,0 +1,205 @@
+"""Кластеризация уникальных шаблонов. Частота учитывается при оценке инцидента."""
+
+import re
+import time
+from pathlib import Path
+
+import numpy as np
+from sklearn.cluster import HDBSCAN
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.manifold import TSNE
+from sklearn.metrics import adjusted_rand_score, silhouette_score
+
+
+class Encoder:
+    def __init__(self):
+        import onnxruntime as ort
+        from tokenizers import Tokenizer
+
+        directory = Path(__file__).resolve().parents[1] / "model"
+        self.tokenizer = Tokenizer.from_file(str(directory / "tokenizer.json"))
+        self.tokenizer.enable_truncation(max_length=128)
+        self.tokenizer.enable_padding(pad_id=1, pad_token="<pad>")
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = 4
+        self.model = ort.InferenceSession(
+            str(directory / "model_quint8_avx2.onnx"),
+            options,
+            providers=["CPUExecutionProvider"],
+        )
+
+    def encode(self, texts):
+        output = []
+        for offset in range(0, len(texts), 32):
+            records = self.tokenizer.encode_batch(texts[offset : offset + 32])
+            inputs = {
+                k: np.array([getattr(t, attr) for t in records], dtype=np.int64)
+                for k, attr in (
+                    ("input_ids", "ids"),
+                    ("attention_mask", "attention_mask"),
+                    ("token_type_ids", "type_ids"),
+                )
+            }
+            hidden = self.model.run(
+                None, {i.name: inputs[i.name] for i in self.model.get_inputs()}
+            )[0]
+            # Mean pooling без padding и нормализация для косинусного сходства.
+            vectors = (hidden * inputs["attention_mask"][:, :, None]).sum(axis=1)
+            vectors /= np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-10)
+            output.extend(vectors)
+        return np.array(output, dtype=np.float32).reshape(-1, 384)
+
+
+def layout(vectors, perplexity=6):
+    n = len(vectors)
+    if n < 5:
+        return np.eye(4, 3)[:n]
+    xyz = TSNE(
+        n_components=3,
+        init="pca",
+        learning_rate=5,
+        early_exaggeration=2,
+        perplexity=min(perplexity, (n - 1) / 3),
+        max_iter=650,
+        random_state=42,
+        method="exact" if n < 150 else "barnes_hut",
+    ).fit_transform(vectors)
+    xyz -= xyz.mean(axis=0)
+    return xyz / max(float(np.max(np.linalg.norm(xyz, axis=1))), 0.001)
+
+
+def classify(vectors, projected=False, cluster_size=4, similarity=0.44):
+    if len(vectors) < cluster_size:
+        return np.full(len(vectors), -1, dtype=int)
+    labels = HDBSCAN(
+        min_cluster_size=cluster_size,
+        min_samples=3,
+        allow_single_cluster=len(vectors) < 8,
+        metric="euclidean",
+        copy=True,
+    ).fit_predict(vectors)
+    if not projected:
+        # Не принуждаем непохожие сообщения образовывать общий кластер.
+        similarities = vectors @ vectors.T
+        np.fill_diagonal(similarities, -1)
+        labels[similarities.max(axis=1) < similarity] = -1
+    return labels
+
+
+def evaluate(labels, vectors, duration, truth=None):
+    keep = labels >= 0
+    count = len(set(labels[keep]))
+    score = None
+    if 1 < count < int(keep.sum()):
+        score = round(
+            float(silhouette_score(vectors[keep], labels[keep], metric="cosine")), 3
+        )
+    return {
+        "clusters": count,
+        "noise": int((~keep).sum()),
+        "silhouette": score,
+        "ms": round(duration * 1000, 2),
+        "ari": round(adjusted_rand_score(truth, labels), 3)
+        if truth is not None
+        else None,
+    }
+
+
+def compare(vectors, truth=None, *, cluster_size=4, similarity=0.44, perplexity=6):
+    begin = time.perf_counter()
+    semantic = classify(vectors, cluster_size=cluster_size, similarity=similarity)
+    first = time.perf_counter()
+    xyz = layout(vectors,perplexity)
+    second = time.perf_counter()
+    projected = classify(xyz, True,cluster_size)
+    end = time.perf_counter()
+    return (
+        xyz,
+        {"semantic": semantic, "projected": projected},
+        {
+            "semantic": evaluate(semantic, vectors, first - begin, truth),
+            "projected": evaluate(projected, vectors, end - second, truth),
+            "projection_ms": round((second - first) * 1000, 2),
+            "templates": len(vectors),
+        },
+    )
+
+
+# Правила описывают уже найденные группы. Они не участвуют в выборе кластера.
+RULES = [
+    (
+        r"postgres|подключени|connection pool",
+        "Соединения с БД",
+        "Проверьте занятые соединения PostgreSQL и долгие транзакции. Сравните размер пула с лимитом подключений.",
+    ),
+    (
+        r"payment|плат[её]ж|оплат|банк",
+        "Сбой платежей",
+        "Проверьте время ответа платёжного шлюза и статусы транзакций перед повторным списанием.",
+    ),
+    (
+        r"jwt|login|авторизац",
+        "Ошибки авторизации",
+        "Проверьте срок действия JWT, настройки проверки подписи и синхронизацию часов.",
+    ),
+    (
+        r"redis|cache|кеш",
+        "Задержки Redis",
+        "Сопоставьте время ответов Redis с загрузкой сервера и списком медленных команд.",
+    ),
+    (
+        r"heap|memory|памят",
+        "Нехватка памяти",
+        "Проверьте динамику потребления памяти и паузы сборщика мусора. Для проверки утечки сравните снимки кучи.",
+    ),
+    (
+        r"api |перегруз",
+        "Перегрузка API",
+        "Сопоставьте частоту запросов и лимиты API. Проверьте долю ответов HTTP 429.",
+    ),
+    (
+        r"smtp|mail|почт",
+        "Доставка писем",
+        "Проверьте очередь отправки, доступность SMTP и долю повторных попыток.",
+    ),
+    (
+        r"warehouse|склад|остатк",
+        "Остатки на складе",
+        "Сверьте остатки и резервы между сервисами заказов и склада.",
+    ),
+]
+
+
+def describe(texts):
+    try:
+        tf = TfidfVectorizer(stop_words="english", token_pattern=r"(?u)\b\w{3,}\b")
+        weights = np.asarray(tf.fit_transform(texts).mean(axis=0)).ravel()
+        terms = tf.get_feature_names_out()
+        words = [
+            {"word": str(terms[i]), "weight": round(float(weights[i]), 3)}
+            for i in weights.argsort()[::-1][:12]
+        ]
+    except ValueError:
+        words = []
+    matches = [
+        sum(bool(re.search(pat, text, re.IGNORECASE)) for text in texts)
+        for pat, _, _ in RULES
+    ]
+    if max(matches) >= len(texts) * 0.5:
+        _, title, hint = RULES[int(np.argmax(matches))]
+    else:
+        title = " · ".join(w["word"] for w in words[:3]) or texts[0][:48]
+        hint = "Сравните первые события группы, проверьте общие зависимости и трассировки запросов."
+    return {"title": title, "hint": hint, "words": words}
+
+
+if __name__ == "__main__":
+    from .generator import RARE, TOPICS
+
+    pairs = [(text, i) for i, t in enumerate(TOPICS.values()) for text in t[3]]
+    pairs.extend((text, -1) for text in RARE)
+    x = Encoder().encode([t for t, _ in pairs])
+    _, results, scores = compare(x, [i for _, i in pairs])
+    print(scores)
+    for k, labels in results.items():
+        print(k, [labels[i : i + 8].tolist() for i in range(0, len(pairs), 8)])

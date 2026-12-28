@@ -1,0 +1,115 @@
+name: lvcommunity
+x-app: &app
+  image: lv-community-app:local
+  pull_policy: never
+  restart: unless-stopped
+  environment: &common
+    LOGVISION_MODE: ${LOGVISION_MODE:?Run setup.py}
+    REDIS_URL: redis://:${REDIS_PASSWORD:?Run setup.py}@redis:6379/0
+    PG_DSN: postgresql://vision:${PG_PASSWORD:?Run setup.py}@postgres/vision
+    CH_PASSWORD: ${CH_PASSWORD:?Run setup.py}
+    CH_URL: http://clickhouse:8123
+    API_URL: http://backend:8000
+    REFRESH: ${REFRESH:-10}
+    RETENTION_DAYS: ${RETENTION_DAYS:-7}
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: vision
+      POSTGRES_USER: vision
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?Run setup.py}
+    volumes: [pg:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "vision"]
+      interval: 3s
+      retries: 30
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Run setup.py}"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?Run setup.py}
+    volumes: [queue:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 30
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_USER: vision
+      CLICKHOUSE_PASSWORD: ${CH_PASSWORD:?Run setup.py}
+    volumes: [ch:/var/lib/clickhouse]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8123/ping"]
+      interval: 4s
+      retries: 30
+    mem_limit: 2g
+  backend:
+    <<: *app
+    build: ./backend
+    pull_policy: build
+    environment:
+      <<: *common
+      SECURE_COOKIE: ${SECURE_COOKIE:-0}
+      INGEST_TOKEN: ${INGEST_TOKEN:?Run setup.py}
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      clickhouse: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      retries: 30
+  worker:
+    <<: *app
+    command: python -m app.worker
+    depends_on:
+      backend: {condition: service_healthy}
+  generator:
+    profiles: [demo]
+    <<: *app
+    command: python -m app.generator
+    depends_on:
+      backend: {condition: service_healthy}
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      backend: {condition: service_healthy}
+    ports: ["127.0.0.1:${WEB_PORT:-3100}:80"]
+  permissions:
+    depends_on: [backend]
+    image: lv-community-app:local
+    pull_policy: never
+    profiles: [files]
+    network_mode: none
+    command: ["python", "-c", "import os; os.chown('/data',10001,10001)"]
+    volumes: [positions:/data]
+  collector:
+    profiles: [files]
+    image: otel/opentelemetry-collector-contrib:0.123.0
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: ["--config=/etc/collector.yaml"]
+    environment:
+      INGEST_TOKEN: ${INGEST_TOKEN:?Run setup.py}
+      LOG_SERVICE: ${LOG_SERVICE:-my-service}
+    volumes:
+      - ./collector.yaml:/etc/collector.yaml:ro
+      - ${LOG_DIR:-./input}:/logs:ro
+      - positions:/var/lib/otelcol
+    depends_on:
+      permissions: {condition: service_completed_successfully}
+      backend: {condition: service_healthy}
+volumes:
+  positions:
+  pg:
+  queue:
+  ch:

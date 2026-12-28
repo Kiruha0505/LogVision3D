@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+input/
+.venv/
+node_modules/
+dist/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.pyc
+*.log
+backend/model/
+.local/
+*.tsbuildinfo

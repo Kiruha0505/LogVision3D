@@ -1,0 +1,117 @@
+.admin .ar-tabs {
+  flex-wrap: wrap;
+}
+.admin > .ar-line > small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.admin-cards,
+.admin-links {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.admin-links {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.admin-cards article,
+.admin-links button {
+  padding: 21px;
+}
+.admin-cards h3,
+.admin-cards h3 i {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.admin-cards h3 {
+  font-weight: 620;
+  font-size: 14px;
+}
+.admin-cards h3 i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #a22649;
+}
+.admin-cards h3 i.ok {
+  background: #228463;
+}
+.admin-cards strong {
+  display: block;
+  font:
+    400 clamp(18px, 2vw, 28px) "JetBrains Mono",
+    monospace;
+  letter-spacing: -0.04em;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.admin-links button {
+  display: grid;
+  text-align: left;
+  justify-content: start;
+  grid-template-columns: 30px 1fr;
+  gap: 4px 10px;
+}
+.admin-links svg.lucide {
+  grid-row: span 2;
+  color: #17684d;
+  width: 23px;
+  height: 23px;
+}
+.admin .report {
+  min-width: 0;
+}
+.admin table td,
+.admin table th {
+  padding: 12px;
+}
+.admin .scroll {
+  overflow: auto;
+}
+.admin input,
+.admin select {
+  color: #243b31;
+  border: 1px solid #bec9bf;
+  border-radius: 4px;
+  background: white;
+  padding: 8px 10px;
+  font: inherit;
+  max-width: 100%;
+}
+.admin-option {
+  border-top: 1px solid var(--border);
+  padding: 17px 0;
+  display: grid;
+  grid-template-columns: 1fr 100px;
+  align-items: center;
+  gap: 22px;
+  font-weight: 650;
+}
+.admin-option small {
+  display: block;
+  margin-top: 4px;
+}
+.admin [role="alert"] {
+  color: #a22649;
+}
+@media (max-width: 800px) {
+  .admin-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .admin-links {
+    grid-template-columns: 1fr;
+  }
+  .admin-cards article {
+    padding: 12px;
+  }
+  .admin-option {
+    grid-template-columns: 1fr 72px;
+    gap: 8px;
+  }
+  .admin .ar-tabs button {
+    font-size: 12px;
+    flex: auto;
+  }
+}

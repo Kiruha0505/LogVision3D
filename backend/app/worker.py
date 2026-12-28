@@ -1,0 +1,175 @@
+"""Один потребитель Redis Streams. Подтверждение после записи пачки в ClickHouse."""
+
+import hashlib
+import json
+import time
+import traceback
+from collections import Counter
+
+import numpy as np
+
+from . import storage as db
+from .analysis import Encoder, compare, describe
+
+
+class Analyzer:
+    def __init__(self):
+        self.encoder = Encoder()
+        self.vectors = {}
+        self.last = None
+        self.groups = {}
+        self.metrics = {}
+
+    def analyze(self, templates, config):
+        keys = sorted(templates)
+        if self.last == (keys, config):
+            return self.groups, self.metrics
+        start = time.perf_counter()
+        if not self.vectors and keys:
+            saved = db.query(
+                "SELECT key, vector FROM embeddings FINAL LIMIT 5000 FORMAT JSONEachRow"
+            )
+            self.vectors.update({r["key"]: r["vector"] for r in saved})
+        new = [k for k in keys if k not in self.vectors]
+        if new:
+            vectors = self.encoder.encode([templates[k] for k in new])
+            data = [{"key": k, "vector": v.tolist()} for k, v in zip(new, vectors)]
+            db.query(
+                "INSERT INTO embeddings (key,vector) FORMAT JSONEachRow", rows=data
+            )
+            self.vectors.update({r["key"]: r["vector"] for r in data})
+        self.vectors = {k: self.vectors[k] for k in keys}
+        samples = np.asarray(list(self.vectors.values()), dtype=np.float32).reshape(
+            -1, 384
+        )
+        xyz, results, metrics = compare(samples, **config)
+        groups = {}
+        for mode, labels in results.items():
+            items = []
+            previous = self.groups.get(mode, [])
+            used = set()
+            for label in sorted(set(labels)):
+                indexes = np.where(labels == label)[0]
+                members = [keys[i] for i in indexes]
+                if label == -1:
+                    items.append(
+                        {
+                            "id": "noise",
+                            "title": "Аномалии",
+                            "hint": "Сообщения вне плотных групп. Проверьте каждое отдельно.",
+                            "words": [],
+                            "keys": members,
+                            "xyz": [0, 0, 0],
+                            "points": xyz[indexes].tolist(),
+                        }
+                    )
+                    continue
+                # Сохраняем идентификатор при частичном обновлении словаря.
+                candidates = [
+                    (
+                        len(set(g["keys"]) & set(members))
+                        / len(set(g["keys"]) | set(members)),
+                        g["id"],
+                    )
+                    for g in previous
+                    if g["id"] != "noise" and g["id"] not in used
+                ]
+                overlap, gid = max(candidates, default=(0, ""))
+                if overlap < 0.4:
+                    gid = hashlib.sha256(
+                        (mode + "".join(members)).encode()
+                    ).hexdigest()[:12]
+                used.add(gid)
+                items.append(
+                    dict(
+                        id=gid,
+                        keys=members,
+                        coordinates=dict(zip(members, xyz[indexes].tolist())),
+                        xyz=xyz[indexes].mean(axis=0).tolist(),
+                        **describe([templates[k] for k in members]),
+                    )
+                )
+            groups[mode] = items
+        self.last, self.groups = (keys, config), groups
+        self.metrics = dict(
+            metrics,
+            total_ms=round((time.perf_counter() - start) * 1000),
+            encoded=len(new),
+            config=config,
+        )
+        return groups, self.metrics
+
+    def refresh(self):
+        stamp = int(time.time() * 1000)
+        # Частоты сохраняются отдельно от уникальных шаблонов.
+        data = db.query(
+            """SELECT key, any(text) AS sample, service, level, intDiv({end:UInt64}-ts,30000) AS bucket,
+                    count() AS n, min(ts) AS first, max(ts) AS last
+                    FROM logs FINAL WHERE ts > {start:UInt64} AND ts <= {end:UInt64}
+                    AND level != 'INFO' GROUP BY key, service, level, bucket FORMAT JSONEachRow""",
+            {"start": stamp - 3600000, "end": stamp},
+        )
+        totals = Counter()
+        for row in data:
+            totals[row["key"]] += int(row["n"])
+        top = set(sorted(totals, key=lambda k: (-totals[k], k))[:1500])
+        config = db.settings()
+        days = config.pop("days")
+        groups, metrics = self.analyze(
+            {r["key"]: r["sample"] for r in data if r["key"] in top}, config
+        )
+        buckets = [
+            [
+                r["key"],
+                r["service"],
+                r["level"],
+                int(r["bucket"]),
+                int(r["n"]),
+                int(r["first"]),
+                int(r["last"]),
+            ]
+            for r in data
+            if r["key"] in top
+        ]
+        db.save(
+            {
+                "stamp": stamp,
+                "groups": groups,
+                "buckets": buckets,
+                "metrics": metrics,
+                "omitted": sum(n for k, n in totals.items() if k not in top),
+            },
+            days,
+        )
+
+
+def run():
+    analyzer = Analyzer()
+    deadline = 0
+    while True:
+        try:
+            # Читаем от начала очереди, удаляем только обработанные записи.
+            records = db.bus.xrange(db.STREAM, count=20)
+            if records:
+                rows = [r for _, fields in records for r in json.loads(fields["batch"])]
+                db.query(
+                    "INSERT INTO logs (id,ts,service,level,message,metadata,text,key) FORMAT JSONEachRow",
+                    rows=rows,
+                )
+                db.bus.xdel(db.STREAM, *(k for k, _ in records))
+            if time.monotonic() >= deadline:
+                analyzer.refresh()
+                deadline = time.monotonic() + db.REFRESH
+            if len(records) < 20:
+                time.sleep(2)
+        except Exception as error:  # noqa: BLE001 — сохраняем задание и повторяем цикл после сбоя модели
+            traceback.print_exc()
+            try:
+                db.bus.set("error", type(error).__name__)
+            except db.redis.RedisError:
+                traceback.print_exc()
+            time.sleep(5)
+
+
+if __name__ == "__main__":
+    run()

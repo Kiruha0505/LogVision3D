@@ -1,0 +1,261 @@
+.activity-report {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  margin: 18px 0;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.ar-line,
+.ar-tabs,
+.ar-times,
+.ar-cells {
+  display: flex;
+  align-items: center;
+}
+.ar-line {
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.activity-report > .ar-line {
+  justify-content: flex-start;
+}
+.activity-report > .ar-line small {
+  margin-left: auto;
+}
+.ar-line select,
+.ar-tabs {
+  border: 1px solid #bec9bf;
+  border-radius: 5px;
+  background: #fcfcf8;
+  font-size: 13px;
+  font-weight: 650;
+}
+.ar-line select {
+  height: 36px;
+  padding: 0 10px;
+  max-width: 100%;
+}
+.ar-tabs button {
+  padding: 7px 12px;
+  border-radius: 4px;
+}
+.ar-tabs button[aria-pressed="true"] {
+  color: white;
+  background: #225d4b;
+}
+.ar-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding-top: 6px;
+}
+.ar-kpis > div {
+  border-left: 1px solid var(--border);
+  padding-left: 22px;
+}
+.ar-kpis > div:first-child {
+  padding: 0;
+  border: none;
+}
+.ar-kpis strong {
+  display: block;
+  font:
+    400 clamp(22px, 2.4vw, 36px) "JetBrains Mono",
+    monospace;
+  letter-spacing: -0.05em;
+  margin: 4px 0;
+}
+.ar-kpis > div:nth-child(3) strong {
+  color: #a22649;
+}
+.ar-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr);
+  gap: 16px;
+}
+.ar-grid > section,
+.ar-map {
+  padding: 20px;
+  min-width: 0;
+}
+.ar-plot > .ar-line + .ar-line {
+  margin-top: 12px;
+}
+.ar-chart {
+  display: flex;
+  position: relative;
+  height: 182px;
+  margin: 20px 0 8px 48px;
+}
+.ar-guide {
+  position: absolute;
+  height: 1px;
+  background: #dce1db;
+  width: 100%;
+}
+.ar-guide small {
+  position: absolute;
+  right: calc(100% + 7px);
+  transform: translateY(-50%);
+  white-space: nowrap;
+  font-size: 11px;
+}
+.ar-chart button {
+  position: relative;
+  flex: 1;
+  flex-direction: column-reverse;
+  gap: 0;
+  justify-content: flex-start;
+}
+.ar-chart button span {
+  width: 80%;
+  border-radius: 1px;
+}
+.ar-chart svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.ar-chart .ar-highlight {
+  background: #e4eae280;
+  outline: 1px solid #6f8475;
+}
+.ar-times {
+  justify-content: space-between;
+}
+.ar-chart + .ar-times {
+  margin-left: 48px;
+}
+.ar-readout {
+  margin: 14px 0 4px;
+  font-size: 13px;
+}
+ .activity-report {scroll-margin-top:85px}
+.ar-legend,.ar-legend span,.ar-legend label {display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.ar-legend {margin:14px 0 26px;gap:18px;font-size:12px;color:#465953}
+.ar-legend label {cursor:pointer}
+.ar-legend input {accent-color:#225d4b;margin:0}
+.ar-legend i {width:23px;border-top:3px solid}
+.ar-legend label i {border-top:2px dashed #79868e}
+.ar-trend button {padding:0;min-width:0;display:block}
+.ar-trend button i {position:absolute;left:50%;transform:translate(-50%,50%);width:5px;height:5px;border-radius:50%}
+.ar-trend button.ar-cursor {background:#667e7214}
+.ar-cursor:before {content:"";position:absolute;inset:0 auto 0 50%;border-left:1px solid #485b55}
+.ar-trend .ar-cursor i {width:10px;height:10px;border:2px solid white;box-shadow:0 0 0 1px #465953}
+.ar-levels>small {display:block;margin:10px 0 24px}
+.ar-level {margin-top:22px}
+.ar-level>div:first-child {display:flex;align-items:center;font-size:13px;margin-bottom:8px}
+.ar-level strong {font:13px 'JetBrains Mono',monospace}
+.ar-level b {margin-left:auto}
+.ar-level span {width:70px;text-align:right;color:var(--muted)}
+.ar-track {position:relative;display:block;background:#eaece6;border-radius:3px;height:10px}
+.ar-track i {display:block;height:100%;border-radius:3px}
+.ar-track em {position:absolute;top:-3px;height:16px;border-left:2px solid #253e36;box-shadow:0 0 0 1px white}
+.ar-ranking {max-height:430px;overflow:auto}
+.ar-ranking .ar-rank {display:grid;grid-template-columns: minmax(105px,16%) 1fr repeat(3,minmax(95px,10%));align-items:center;gap:16px;width:100%;padding:10px 6px;text-align:right;font-size:13px;border-bottom:1px solid #e5e8e1;font-variant-numeric:tabular-nums}
+.ar-rank>:first-child {text-align:left;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.ar-ranking>div.ar-rank {color:var(--muted);font-size:12px}
+.ar-ranking button:hover,.ar-ranking button[aria-pressed=true] {background:#e8f1ec}
+@media(max-width:700px){
+ .ar-ranking .ar-rank {grid-template-columns: minmax(0,1fr) repeat(2,auto) 82px;gap:10px;font-size:12px}
+ .ar-ranking .ar-rank>:nth-child(2){grid-row:2;grid-column:1/-1}
+ .ar-ranking>div.ar-rank>:nth-child(2){display:none}
+ .ar-ranking .ar-rank {grid-template-columns:minmax(0,1fr) 56px 56px 78px;gap:8px 4px;padding-inline:2px}
+ .ar-trend button i {width:3px;height:3px}
+}
+.ar-scroll {
+  overflow: auto;
+  max-height: 430px;
+  margin-top: 12px;
+}
+.ar-row {
+  display: grid;
+  grid-template-columns: 130px 1fr 85px 85px;
+  gap: 10px;
+  align-items: center;
+  min-width: 650px;
+  text-align: right;
+  font-size: 13px;
+  padding: 3px 0;
+}
+.ar-row > button,
+.ar-row > small:first-child {
+  display: block;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #225d4b;
+  font-weight: 650;
+}
+.ar-row > button[aria-pressed="true"] {
+  text-decoration: underline;
+  background: #dcebe1;
+}
+.ar-row > span {
+  color: var(--muted);
+}
+.ar-cells {
+  gap: 3px;
+}
+.ar-cells button {
+  flex: 1;
+  height: 24px;
+  border-radius: 2px;
+}
+.ar-cells button:hover {
+  outline: 2px solid #26382c;
+}
+.ar-detail {
+  scroll-margin-top: 85px;
+}
+.ar-detail > small,
+.ar-map > small {
+  display: block;
+  margin: 6px 0;
+}
+.ar-detail button,
+.activity-report p button {
+  color: var(--blue);
+}
+@media (max-width: 850px) {
+  .ar-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ar-kpis {
+    grid-template-columns: repeat(2, 1fr);
+    row-gap: 14px;
+  }
+  .ar-kpis > div:nth-child(odd) {
+    padding: 0;
+    border: none;
+  }
+  .ar-kpis > div {
+    padding-left: 12px;
+  }
+  .activity-report > .ar-line small {
+    margin-left: 0;
+  }
+  .ar-grid > section,
+  .ar-map {
+    padding: 14px;
+  }
+  .ar-tabs button {
+    padding: 7px 9px;
+  }
+  .ar-chart {
+    margin-left: 39px;
+  }
+  .ar-row {
+    grid-template-columns: 95px 1fr 65px 65px;
+  }
+  .ar-row > :first-child {
+    position: sticky;
+    left: 0;
+    background: #fcfcf8;
+    z-index: 1;
+  }
+}
