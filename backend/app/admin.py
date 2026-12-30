@@ -1,7 +1,7 @@
 """Role management and operational controls for this installation."""
 
 import time
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 import httpx
@@ -28,6 +28,7 @@ class Options(BaseModel):
     similarity: float = Field(ge=0, le=1, multiple_of=0.01)
     perplexity: int = Field(ge=2, le=50)
     days: int = Field(ge=1, le=365)
+    important_services: list[Annotated[str, Field(pattern=r"^[a-zA-Z0-9._-]{1,60}$")]] | None = Field(default=None, max_length=100)
     confirm_shorter: bool = False
 
 
@@ -104,8 +105,10 @@ def configure(body: Options, user: Admin):
                 raise HTTPException(503, "Не удалось обновить срок хранения")
         conn.execute(
             """UPDATE runtime_settings SET days=%s,cluster_size=%s,
-                     similarity=%s,perplexity=%s WHERE id=1""",
-            (body.days, body.cluster_size, body.similarity, body.perplexity),
+                     similarity=%s,perplexity=%s,important_services=%s WHERE id=1""",
+            (body.days, body.cluster_size, body.similarity, body.perplexity,
+             previous["important_services"] if body.important_services is None
+             else sorted({name.lower() for name in body.important_services})),
         )
         data = db.settings(conn)
         db.audit(

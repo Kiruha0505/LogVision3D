@@ -443,6 +443,12 @@ export default function Scene(props: MapProps) {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, []);
+  const [webgl] = useState(() => {
+    const probe = document.createElement("canvas").getContext("webgl2");
+    probe?.getExtension("WEBGL_lose_context")?.loseContext();
+    return !!probe;
+  });
+  if (!webgl) return <div className="space card map-unavailable" role="status">WebGL 2 недоступен. Все группы доступны в списке.</div>;
   const pick = (id: string) => {
     props.onPick(id);
     setFull(false);
@@ -545,10 +551,11 @@ export default function Scene(props: MapProps) {
         </button>
       </div>
       <div className="legend">
+        <span className="size-key">Размер · балл</span>
         {[1, 2, 3, 4, 0].map((i) => (
           <span key={i}>
             <i style={{ background: colors[i] }} />
-            {priority[i]}
+            {i ? "P" + i + " " : ""}{priority[i]}
           </span>
         ))}
       </div>

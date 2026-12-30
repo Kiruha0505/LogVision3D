@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef, useId } from "react";
 import {
   ArrowRight,
   ChevronRight,
@@ -444,30 +444,29 @@ function Modal({
   children: React.ReactNode;
   close: () => void;
 }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [close]);
+    const node = ref.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
   return (
-    <div className="overlay" onClick={close}>
+    <dialog ref={ref} className="overlay" aria-labelledby={titleId}
+      onCancel={e => { e.preventDefault(); close(); }} onClick={close}>
       <section
         className="card modal"
-        role="dialog"
-        aria-modal
         onClick={(e) => e.stopPropagation()}
       >
         <div className="section-title">
-          <h2>{title}</h2>
+          <h2 id={titleId}>{title}</h2>
           <button aria-label="Закрыть" onClick={close}>
             <X />
           </button>
         </div>
         <div className="body">{children}</div>
       </section>
-    </div>
+    </dialog>
   );
 }
 

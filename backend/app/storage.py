@@ -81,6 +81,7 @@ def setup():
                      id INT PRIMARY KEY CHECK(id=1), days INT NOT NULL,
                      cluster_size INT NOT NULL DEFAULT 4, similarity REAL NOT NULL DEFAULT 0.44,
                      perplexity INT NOT NULL DEFAULT 6)""")
+        conn.execute("ALTER TABLE runtime_settings ADD COLUMN IF NOT EXISTS important_services text[]")
         conn.execute(
             "INSERT INTO runtime_settings(id,days) VALUES(1,%s) ON CONFLICT DO NOTHING",
             (DAYS,),
@@ -121,10 +122,13 @@ def settings(conn=None):
         with psycopg.connect(PG) as session:
             return settings(session)
     row = conn.execute(
-        "SELECT days,cluster_size,round(similarity::numeric,2),perplexity FROM runtime_settings WHERE id=1"
+        "SELECT days,cluster_size,round(similarity::numeric,2),perplexity,important_services FROM runtime_settings WHERE id=1"
     ).fetchone()
     return dict(
-        days=row[0], cluster_size=row[1], similarity=float(row[2]), perplexity=row[3]
+        days=row[0], cluster_size=row[1], similarity=float(row[2]), perplexity=row[3],
+        important_services=row[4] if row[4] is not None else (
+            [] if os.getenv("LOGVISION_MODE") == "live" else ["auth", "database", "payment"]
+        )
     )
 
 

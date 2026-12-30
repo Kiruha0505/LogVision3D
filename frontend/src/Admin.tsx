@@ -29,6 +29,7 @@ type Status = {
   stamp?: number;
 };
 type Options = {
+  important_services: string[];
   cluster_size: number;
   similarity: number;
   perplexity: number;
@@ -318,6 +319,8 @@ function Settings() {
       onSubmit={async (e) => {
         e.preventDefault();
         const raw = new FormData(e.currentTarget);
+        const important = String(raw.get("important") ?? "").trim().split(/[,\s]+/).filter(Boolean);
+        raw.delete("important");
         const values = Object.fromEntries(
           [...raw].map(([k, v]) => [k, Number(v)]),
         );
@@ -337,6 +340,7 @@ function Settings() {
           set(
             await admin<Options>("settings", {
               ...values,
+              important_services: important,
               confirm_shorter: shorter,
             }),
           );
@@ -408,6 +412,10 @@ function Settings() {
           />
         </label>
       ))}
+      <label className="admin-option">
+        <span>Важные сервисы<small>Через запятую. У группы с таким сервисом вес до 8 баллов вместо 4. Пустое поле уравнивает все сервисы.</small></span>
+        <input style={{width:"min(340px,100%)"}} name="important" defaultValue={initial.important_services.join(", ")} aria-label="Важные сервисы" />
+      </label>
       <div className="ar-line">
         <button className="control db-primary" disabled={busy}>
           Сохранить настройки

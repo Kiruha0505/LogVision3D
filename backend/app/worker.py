@@ -12,6 +12,23 @@ from . import storage as db
 from .analysis import Encoder, compare, describe
 
 
+def select_templates(data, limit=1500):
+    """Prioritize critical templates, keeping deterministic tie breaks."""
+    totals, critical = Counter(), Counter()
+    for row in data:
+        totals[row["key"]] += int(row["n"])
+        if row["level"] == "CRITICAL":
+            critical[row["key"]] += int(row["n"])
+    top = set(sorted(totals, key=lambda k: (-critical[k], -totals[k], k))[:limit])
+    excluded = Counter()
+    for row in data:
+        if row["key"] not in top:
+            excluded[(row["service"], row["level"], int(row["bucket"]))] += int(
+                row["n"]
+            )
+    return top, [[*k, n] for k, n in excluded.items()]
+
+
 class Analyzer:
     def __init__(self):
         self.encoder = Encoder()
@@ -109,12 +126,10 @@ class Analyzer:
                     AND level != 'INFO' GROUP BY key, service, level, bucket FORMAT JSONEachRow""",
             {"start": stamp - 3600000, "end": stamp},
         )
-        totals = Counter()
-        for row in data:
-            totals[row["key"]] += int(row["n"])
-        top = set(sorted(totals, key=lambda k: (-totals[k], k))[:1500])
+        top, excluded = select_templates(data)
         config = db.settings()
         days = config.pop("days")
+        important = config.pop("important_services")
         groups, metrics = self.analyze(
             {r["key"]: r["sample"] for r in data if r["key"] in top}, config
         )
@@ -137,7 +152,10 @@ class Analyzer:
                 "groups": groups,
                 "buckets": buckets,
                 "metrics": metrics,
-                "omitted": sum(n for k, n in totals.items() if k not in top),
+                "omitted": sum(r[-1] for r in excluded),
+                "excluded": excluded,
+                "important_services": important,
+                "scoring_version": 2,
             },
             days,
         )

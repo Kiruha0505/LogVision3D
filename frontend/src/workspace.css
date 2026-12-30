@@ -33,7 +33,7 @@ h1 { font-family: Georgia, 'Times New Roman', serif; font-weight: 500; letter-sp
 .section-title, .incident, .log-row, .history, .report td, .report th { border-color: #d7dcd3; }
 .section-title small, .table-header, .report th { color: #56645e; }
 .incident { gap: 9px; }
-.incident:first-child { border-left: 3px solid #45584a; padding-left: 12px; }
+.incident:focus-visible { outline-offset: -3px; }
 .badge { background: #27322f !important; border-radius: 3px; }
 .anomaly, .table-header, .search { background: #eef1ea; color: #37473e; border-color: #d0d6cb; }
 .anomaly span { color: #685a96; }
@@ -102,3 +102,22 @@ p { color: #505e55; }
   .workspace .side { grid-column:1; grid-row:1; }
   .workspace .space { grid-column:2; grid-row:1; }
 }
+
+.scope, .scope > div {display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px}
+.scope {justify-content:space-between; border-block:1px solid var(--border); padding:9px 0; color:#465850; font-size:13px}
+.scope strong,.subtitle strong {color:#963840}
+.scope .control {min-height:32px; font-size:13px}
+.critical-link {font-weight:700; color:#962436; padding:6px; border-radius:4px}
+.metrics button[aria-pressed=true] {background:#f8e3df; box-shadow:inset 0 -3px #ab3849}
+.workspace.compact-work {display:block; height:auto}
+.compact-work .side {max-height:65vh; min-height:200px}
+.space .legend {gap:8px 14px; flex-wrap:wrap}
+.space .legend span {color:#eff5f5}
+@media(max-width:950px){.workspace .side {order:-1}.workspace .space {min-height:400px}}
+@media(max-width:600px){.scope > div {gap:6px 10px}.scope{font-size:12px}.subtitle{flex-wrap:wrap}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+
+dialog.overlay {width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;color:inherit}
+dialog.overlay:not([open]) {display:none}
+dialog.overlay::backdrop {background:transparent}
+.map-unavailable {display:grid;place-items:center;padding:32px;text-align:center}

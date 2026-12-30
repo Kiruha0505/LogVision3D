@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client";
-import { useEffect, useState } from "react";
+import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import {
   Activity,
   ChartNoAxesCombined,
@@ -22,7 +22,7 @@ import "@fontsource/jetbrains-mono/400.css";
 import "./style.css";
 import "./workspace.css";
 import { api, clock, num, type Demo, type Snapshot } from "./api";
-import Scene from "./Scene";
+const Scene = lazy(() => import("./Scene"));
 import ActivityReport from "./ActivityReport";
 import ChartBuilder from "./ChartBuilder";
 import Dashboards from "./Dashboards";
@@ -39,6 +39,16 @@ import {
   Logs,
   Spark,
 } from "./Panels";
+
+class MapBoundary extends Component<{ children: ReactNode }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    return this.state.failed
+      ? <div className="space card map-unavailable" role="status">Карта недоступна. Выберите кластер в списке или откройте журнал.</div>
+      : this.props.children;
+  }
+}
 
 const pages = ["Обзор", "Журнал", "Аналитика", "История"];
 const icons = [LayoutDashboard, ListTree, ChartNoAxesCombined, HistoryIcon];
@@ -57,6 +67,19 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
   const [error, setError] = useState(""),
     [live, setLive] = useState(false),
     [tick, setTick] = useState(0);
+  const [onlyP1, showP1] = useState(false);
+  const [map, showMap] = useState(() => !matchMedia("(max-width: 760px), (prefers-reduced-motion: reduce)").matches);
+  const [visible, setVisible] = useState(!document.hidden);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const clockTick = window.setInterval(() => setNow(Date.now()), 5000);
+    const visibility = () => setVisible(!document.hidden);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      clearInterval(clockTick);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, []);
   const [filters, setFilters] = useState(false),
     [emulator, setEmulator] = useState(false);
   const params = new URLSearchParams({
@@ -79,7 +102,8 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
         setLive(true);
         setTick((x) => x + 1);
       };
-      ws.onmessage = () => {
+      ws.onmessage = ({ data }) => {
+        if (JSON.parse(data).event === "heartbeat") return;
         setTick((x) => x + 1);
       };
       ws.onclose = () => {
@@ -109,11 +133,8 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
       .then((s) => {
         if (!alive) return;
         setSnapshot(s);
-        setError(
-          !stamp && Date.now() - s.stamp > Math.max(45000, s.refresh * 3000)
-            ? "Данные устарели. Проверьте состояние ML-обработчика."
-            : "",
-        );
+        setError("");
+        setNow(Date.now());
         setActive((id) =>
           s.clusters.some((c) => c.id === id) || (id === "noise" && s.anomalies)
             ? id
@@ -127,17 +148,20 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
       alive = false;
     };
   }, [params, stamp, stamp ? 0 : tick]);
+  const stale = !stamp && snapshot && now - snapshot.stamp > Math.max(45000, snapshot.refresh * 3000);
   const clusters = snapshot?.clusters || [],
     noise = snapshot?.anomalies || null;
   const selected =
     active === "noise" ? noise : clusters.find((c) => c.id === active);
   const all = noise ? [...clusters, noise] : clusters;
   const counts = all.reduce((a, c) => a + c.count, 0);
-  const trend = Array.from({ length: 30 }, (_, i) =>
+  const trend = Array.from({ length: all[0]?.trend.length ?? 30 }, (_, i) =>
     all.reduce((a, c) => a + c.trend[i], 0),
   );
   const totalCritical = clusters.filter((c) => c.priority === 1).length;
+  const displayed = onlyP1 ? clusters.filter(c => c.priority === 1) : clusters;
   const reset = () => {
+    showP1(false);
     setActive("");
     setService("");
     setLevel("");
@@ -146,6 +170,7 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
   };
   const go = (i: number) => {
     setPage(i);
+    showP1(false);
     setActive("");
     setFilters(false);
     if (i === 0 && level === "INFO") setLevel("");
@@ -186,7 +211,7 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
         <div className="tools status">
           <span className={live ? "connected" : ""}>
             <i />
-            {live ? "Подключено" : "Переподключение"}
+            {live ? "Канал открыт" : "Переподключение"}
           </span>
           {account.role === "admin" && (
             <button className="control" onClick={() => go(4)}>
@@ -238,7 +263,9 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
                   <span>·</span>
                   {stamp
                     ? new Date(stamp).toLocaleString("ru-RU")
-                    : "Обновлено в " + clock(snapshot.stamp)}
+                    : "Снимок " + clock(snapshot.stamp)}
+                  {!stamp && demo?.live && demo.last && <span>Приём {clock(Number(demo.last))}</span>}
+                  {stale && <strong role="status">Данные устарели</strong>}
                 </>
               )}
             </div>
@@ -320,7 +347,7 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
               </select>
             </label>
             <label>
-              Вход HDBSCAN
+              Группировка
               <select
                 value={mode}
                 onChange={(e) => {
@@ -328,23 +355,17 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
                   setMode(e.target.value);
                 }}
               >
-                <option value="semantic">SBERT · 384D</option>
-                <option value="projected">t-SNE · 3D</option>
+                <option value="semantic">По смыслу · SBERT 384D</option>
+                <option value="projected">По расположению · t-SNE 3D</option>
               </select>
             </label>
             <button onClick={reset}>Сбросить</button>
-            <button onClick={() => setFilters(false)}>
+            <button aria-label="Закрыть фильтры" onClick={() => setFilters(false)}>
               <X />
             </button>
           </div>
         )}
-        {(error || snapshot?.error || !!snapshot?.omitted) && (
-          <div className="notice">
-            {error ||
-              snapshot?.error ||
-              "Вне лимита анализа: " + snapshot?.omitted}
-          </div>
-        )}
+        {(error || snapshot?.error) && <div className="notice" role="alert">{error || snapshot?.error}</div>}
         {page === 0 && (
           <>
             <div className="metrics card">
@@ -363,14 +384,16 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
                   <strong>{clusters.length}</strong>
                 </div>
               </div>
-              <div className="danger">
+              <button className="danger" aria-pressed={onlyP1} onClick={() => {
+                setActive(""); showP1(!onlyP1);
+              }}>
                 <TriangleAlert />
                 <div>
-                  <small>Критические кластеры</small>
+                  <small>Кластеры P1</small>
                   <strong>{totalCritical}</strong>
                 </div>
-              </div>
-              <button onClick={() => setActive("noise")} disabled={!noise}>
+              </button>
+              <button onClick={() => { showP1(false); setActive("noise"); }} disabled={!noise}>
                 <ScanLine />
                 <div>
                   <small>Аномальные события</small>
@@ -378,14 +401,31 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
                 </div>
               </button>
             </div>
-            <div className="workspace">
-              <Scene
-                groups={clusters}
-                noise={noise}
+            <section className="scope" aria-label="Охват карты">
+              <div>
+                <span>Без INFO · {service || "Все сервисы"} · {level || "WARN и выше"}</span>
+                {snapshot?.coverage_known && (level === "" || level === "CRITICAL") &&
+                  <button className="critical-link" onClick={() => {
+                    setLevel("CRITICAL"); go(1);
+                  }}>CRITICAL · {num(snapshot.critical_events ?? 0)} →</button>}
+                {!!snapshot?.omitted && <strong role="status">
+                  {snapshot.coverage_known ? "Вне анализа" : "Вне анализа за час по всем сервисам"} · {num(snapshot.omitted)}
+                  {!!snapshot.critical_outside && " (CRITICAL: " + num(snapshot.critical_outside) + ")"}
+                </strong>}
+                {onlyP1 && <button className="control picked" onClick={() => showP1(false)}>Только P1 ×</button>}
+              </div>
+              <button className="control" aria-pressed={map} onClick={() => showMap(!map)}>
+                {map ? "Скрыть 3D" : "Показать 3D"}
+              </button>
+            </section>
+            <div className={map ? "workspace" : "workspace compact-work"}>
+              {map && visible && <MapBoundary><Suspense fallback={<div className="space">Загрузка карты…</div>}><Scene
+                groups={displayed}
+                noise={onlyP1 ? null : noise}
                 active={active}
                 onPick={setActive}
                 params={params + "&stamp=" + snapshot?.stamp}
-              />
+              /></Suspense></MapBoundary>}
               {selected ? (
                 <Details
                   c={selected}
@@ -394,7 +434,7 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
                   open={() => setPage(1)}
                 />
               ) : (
-                <List items={clusters} pick={setActive} anomalies={noise} />
+                <List items={displayed} pick={setActive} anomalies={onlyP1 ? null : noise} />
               )}
             </div>
           </>

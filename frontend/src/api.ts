@@ -38,6 +38,10 @@ export type Snapshot = {
   anomalies: Cluster | null;
   metrics: Metrics;
   omitted: number;
+  coverage_known: boolean;
+  critical_events: number | null;
+  critical_outside: number | null;
+  important_services: string[];
   error?: string;
   refresh: number;
 };
@@ -58,7 +62,7 @@ export type Demo = {
   scenarios: Record<string, string>;
 };
 export type HistoryItem = Metrics & { stamp: number; items: number };
-export const colors = ["#92a7ff", "#ff506c", "#ff9943", "#f6d05c", "#41c9fc"];
+export const colors = ["#92a7ff", "#ff7487", "#ff9943", "#f6d05c", "#41c9fc"];
 export const priority = [
   "Аномалия",
   "Критический",
