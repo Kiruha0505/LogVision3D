@@ -9,7 +9,6 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import ValidationError
 
-from . import storage as db
 from .models import Log
 from . import sources
 

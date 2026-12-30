@@ -62,7 +62,7 @@ export function Incidents({account,open}:{account:Account;open:(s:Source)=>void}
       const note=drafts[row.id]??row.note;
       const action=(key:string,label:string,disabled=false)=>
         <button className="control" disabled={busy||disabled} onClick={()=>act(row,key)}>{label}</button>;
-      return <article className="card" key={row.id}>
+      return <article className="card" data-resolved={row.resolved} key={row.id}>
         <small>{row.resolved?"Решён":row.assignee?"В работе":"Открыт"} · {row.responsible||"Без исполнителя"} · {new Date(s.stamp).toLocaleString("ru-RU")} · {s.minutes} мин · {s.mode==="semantic"?"SBERT":"t-SNE"} · {s.level||"WARN и выше"}</small>
         <h3>P{c.priority} · {c.title} · {num(c.count)} событий</h3>
         <p>{Object.entries(c.services).map(([k,v])=>k+" ("+num(v)+")").join(", ")}</p>

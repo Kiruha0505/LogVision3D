@@ -5,6 +5,7 @@ import json
 import secrets
 import time
 from contextlib import asynccontextmanager
+from threading import Lock
 
 import psycopg
 import redis.asyncio as redis
@@ -19,7 +20,7 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from . import access, accounts, incidents, ingress, sources
 from . import storage as db
@@ -243,6 +244,27 @@ def require_snapshot(stamp):
     return data
 
 
+# Only cache the current shared view, after account checks. Historical requests
+# still verify retention on every read. Bound the cache to one response.
+_view_lock = Lock()
+_view = None
+
+
+def current_clusters(mode, minutes, service, level):
+    global _view
+    with _view_lock:
+        generation, error = db.bus.mget("analysis:stamp", "error")
+        key = (generation, error, mode, minutes, service, level)
+        if generation and _view and _view[0] == key:
+            return Response(_view[1], media_type="application/json")
+        data = require_snapshot(None)
+        result = summarize(data, mode, minutes, service, level)
+        response = JSONResponse({**result, "error": error, "refresh": db.REFRESH})
+        if generation == str(data["stamp"]) and len(response.body) <= 4 * 1024**2:
+            _view = key, response.body
+        return response
+
+
 @api.get("/clusters")
 def clusters(
     mode: Mode = "semantic",
@@ -251,6 +273,8 @@ def clusters(
     level: str = "",
     stamp: int | None = None,
 ):
+    if stamp is None and not service and not level and mode == "semantic":
+        return current_clusters(mode, minutes, service, level)
     data = require_snapshot(stamp)
     result = summarize(data, mode, minutes, service, level)
     return dict(**result, error=db.bus.get("error"), refresh=db.REFRESH)

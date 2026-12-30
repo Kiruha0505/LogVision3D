@@ -2,6 +2,8 @@ import { createRoot } from "react-dom/client";
 import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import {
   Activity,
+  Box,
+  ListFilter,
   ChartNoAxesCombined,
   ChevronDown,
   Clock3,
@@ -41,6 +43,8 @@ import {
   Spark,
 } from "./Panels";
 
+import "./console.css";
+
 class MapBoundary extends Component<{ children: ReactNode }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
@@ -69,7 +73,19 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
     [live, setLive] = useState(false),
     [tick, setTick] = useState(0);
   const [onlyP1, showP1] = useState(false);
-  const [map, showMap] = useState(() => !matchMedia("(max-width: 760px), (prefers-reduced-motion: reduce)").matches);
+  const preference = "lv.view." + account.id + (matchMedia("(max-width: 760px)").matches ? ".small" : ".wide");
+  const [map, showMap] = useState(() => {
+    try {
+      const view = localStorage.getItem(preference);
+      if (view) return view === "map";
+    } catch { /* Browser storage disabled */ }
+    return !matchMedia("(max-width: 760px), (prefers-reduced-motion: reduce)").matches;
+  });
+  const [order, sort] = useState("priority");
+  function toggleMap() {
+    try { localStorage.setItem(preference, map ? "list" : "map"); } catch { /* Session only */ }
+    showMap(!map);
+  }
   const [visible, setVisible] = useState(!document.hidden);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -161,6 +177,8 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
   );
   const totalCritical = clusters.filter((c) => c.priority === 1).length;
   const displayed = onlyP1 ? clusters.filter(c => c.priority === 1) : clusters;
+  const ordered = order === "priority" ? displayed : [...displayed].sort((a,b) =>
+    order === "count" ? b.count-a.count : b.last-a.last);
   const reset = () => {
     showP1(false);
     setActive("");
@@ -200,6 +218,7 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
             return (
               <button
                 key={p}
+                aria-current={page === i ? "page" : undefined}
                 className={page === i ? "current" : ""}
                 onClick={() => go(i)}
               >
@@ -210,9 +229,9 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
           })}
         </nav>
         <div className="tools status">
-          <span className={live ? "connected" : ""}>
+          <span role="status" aria-atomic="true" className={live ? "connected" : ""}>
             <i />
-            {live ? "Канал открыт" : "Переподключение"}
+            {live ? "На связи" : "Переподключение"}
           </span>
           {account.role === "admin" && (
             <button className="control" onClick={() => go(4)}>
@@ -253,6 +272,7 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
                 </button>
               ) : (
                 <>
+                  {demo && <b className="source-mode">{demo.live ? "LIVE" : "ДЕМО"}</b>}
                   <i className={demo?.paused ? "off" : "on"} />
                   {demo?.live ? (demo.last ? "Внешние логи" : "Ожидание внешних логов") : demo?.paused
                     ? "Эмуляция приостановлена"
@@ -311,7 +331,7 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
                     ? "picked"
                     : "")
                 }
-                onClick={() => setFilters(!filters)}
+                aria-expanded={filters} onClick={() => setFilters(!filters)}
               >
                 <SlidersHorizontal />
                 Фильтры
@@ -404,7 +424,7 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
             </div>
             <section className="scope" aria-label="Охват карты">
               <div>
-                <span>Без INFO · {service || "Все сервисы"} · {level || "WARN и выше"}</span>
+                <span>{service || "Все сервисы"} · {level || "WARN и выше"}</span>
                 {snapshot?.coverage_known && (level === "" || level === "CRITICAL") &&
                   <button className="critical-link" onClick={() => {
                     setLevel("CRITICAL"); go(1);
@@ -415,9 +435,10 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
                 </strong>}
                 {onlyP1 && <button className="control picked" onClick={() => showP1(false)}>Только P1 ×</button>}
               </div>
-              <button className="control" aria-pressed={map} onClick={() => showMap(!map)}>
-                {map ? "Скрыть 3D" : "Показать 3D"}
-              </button>
+              <div role="group" aria-label="Вид обзора" className="view-switch">
+                <button aria-pressed={map} onClick={()=>!map && toggleMap()}><Box/>3D-карта</button>
+                <button aria-pressed={!map} onClick={()=>map && toggleMap()}><ListFilter/>Список</button>
+              </div>
             </section>
             <div className={map ? "workspace" : "workspace compact-work"}>
               {map && visible && <MapBoundary><Suspense fallback={<div className="space">Загрузка карты…</div>}><Scene
@@ -438,7 +459,7 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
                   open={() => setPage(1)}
                 />
               ) : (
-                <List items={displayed} pick={setActive} anomalies={onlyP1 ? null : noise} />
+                <List order={order} sort={sort} items={ordered} pick={setActive} anomalies={onlyP1 ? null : noise} />
               )}
             </div>
           </>

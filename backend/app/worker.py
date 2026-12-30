@@ -3,7 +3,6 @@
 import hashlib
 from pathlib import Path
 import time
-import traceback
 from collections import Counter
 
 import numpy as np
@@ -184,11 +183,11 @@ def run():
             analyzer.refresh()
             time.sleep(db.REFRESH)
         except Exception as error:
-            traceback.print_exc()
+            print("Analysis failed:", type(error).__name__, flush=True)
             try:
                 db.bus.set("error", type(error).__name__)
             except db.redis.RedisError:
-                traceback.print_exc()
+                print("Cannot update analysis status", flush=True)
             time.sleep(5)
 
 

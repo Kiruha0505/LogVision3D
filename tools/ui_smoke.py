@@ -45,12 +45,24 @@ with sync_playwright() as pw:
     p.locator(".critical-link").click()
     p.locator(".log-row").first.wait_for()
 
+    p.keyboard.press("/")
+    search = p.get_by_label("Поиск по логам")
+    assert search.evaluate("el => el === document.activeElement")
+    search.fill("demo")
+    p.keyboard.press("Escape")
+    assert search.input_value() == ""
     p.locator("button.log-row").first.click()
     p.locator("dialog[open]").wait_for()
     p.keyboard.press("Escape")
     p.locator("dialog[open]").wait_for(state="hidden")
     p.get_by_text("Обзор", exact=True).click()
-    p.get_by_text("Скрыть 3D", exact=True).click()
+    p.get_by_role("button", name="Список", exact=True).click()
+    p.get_by_label("Порядок кластеров").select_option("count")
+    counts = [
+        int("".join(v.split()))
+        for v in p.locator("button.incident b").all_inner_texts()
+    ]
+    assert counts and counts == sorted(counts, reverse=True)
     for w in [320, 390, 768, 1366, 1920]:
         p.set_viewport_size(dict(width=w, height=850))
         p.wait_for_timeout(250)

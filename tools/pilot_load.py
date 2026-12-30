@@ -59,6 +59,9 @@ def stats(values):
 
 
 async def run():
+    soak = os.getenv("LV_SOAK") == "1"
+    duration = 300 if soak else 30
+    readers = 5 if soak else 1
     server(
         "import sys,json;from app.create_admin import provision,Credentials;provision(Credentials(**json.load(sys.stdin)),'developer')",
         json.dumps(creds),
@@ -100,7 +103,7 @@ async def run():
         async with httpx.AsyncClient(
             base_url=url, verify=ctx, trust_env=False, timeout=12, headers=headers
         ) as agent:
-            for rate in (100, 500, 1500):
+            for rate in (100,) if soak else (100, 500, 1500):
                 size = 50
                 statuses = Counter()
                 reads = Counter()
@@ -116,6 +119,7 @@ async def run():
                             level="ERROR",
                             service=current,
                             message=phrases[j % len(phrases)]
+                            + (f" segment-{j % 17}" if soak else "")
                             + " | request_id="
                             + str(j),
                         )
@@ -141,11 +145,11 @@ async def run():
                         reads["transport"] += 1
 
                 jobs = []
-                for i in range(0, rate * 30, size):
+                for i in range(0, rate * duration, size):
                     await asyncio.sleep(max(0, start + i / rate - time.monotonic()))
                     jobs.append(asyncio.create_task(post(i)))
                     if i % rate == 0:
-                        jobs.append(asyncio.create_task(read()))
+                        jobs.extend(asyncio.create_task(read()) for _ in range(readers))
                 await asyncio.gather(*jobs)
                 end = time.monotonic()
                 n = 0
@@ -191,8 +195,8 @@ print(json.dumps([r['id'] for r in d.query('SELECT id FROM logs FINAL WHERE serv
                 if (
                     n != len(ids)
                     or set(rows) != ids
-                    or len(rows) != rate * 30
-                    or reads[200] != 30
+                    or len(rows) != rate * duration
+                    or reads[200] != duration * readers
                 ):
                     raise RuntimeError("Stage incomplete")
         await c.post("/api/v1/auth/logout")

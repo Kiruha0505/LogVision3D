@@ -64,10 +64,13 @@ export function Spark({
 }
 
 export function List({
+  order, sort,
   items,
   pick,
   anomalies,
 }: {
+  order: string;
+  sort: (order:string)=>void;
   items: Cluster[];
   pick: (id: string) => void;
   anomalies: Cluster | null;
@@ -78,14 +81,17 @@ export function List({
         <h2>
           Кластеры <em>{items.length}</em>
         </h2>
-        <small>По приоритету ↓</small>
+        <select className="sort-order" aria-label="Порядок кластеров" value={order} onChange={e=>sort(e.target.value)}>
+          <option value="priority">По приоритету</option>
+          <option value="count">По числу событий</option>
+          <option value="last">Сначала свежие</option>
+        </select>
       </div>
       <div className="incidents">
         {items.map((c) => (
           <button key={c.id} onClick={() => pick(c.id)} className="incident">
             <div
-              className="badge"
-              style={{ color: tint(c), background: tint(c) + "15" }}
+              className={"badge p"+c.priority}
             >
               P{c.priority}
             </div>
@@ -98,7 +104,9 @@ export function List({
                   : ""}
               </small>
             </div>
-            <Spark values={c.trend} color={tint(c)} />
+            <span className="list-info">Балл {c.score} / 100</span>
+            <span className="list-info">Последнее · {clock(c.last)}</span>
+            <Spark values={c.trend} color={["","#c12f49","#b95312","#937007","#117c95"][c.priority]} />
             <b>{num(c.count)}</b>
             <ChevronRight size={14} />
           </button>
@@ -254,6 +262,19 @@ export function Logs({
     [chosen, setChosen] = useState<Row>();
   const [error, setError] = useState(false);
   const limit = compact ? 5 : 30;
+  const search = useRef<HTMLInputElement>(null);
+  useEffect(()=>{
+    function focusSearch(event:KeyboardEvent) {
+      if(event.key!=="/" || event.ctrlKey || event.metaKey || event.altKey
+        || document.querySelector("dialog[open]") || !search.current?.getClientRects().length
+        || (event.target instanceof HTMLElement &&
+          (event.target.isContentEditable || event.target.matches("input,textarea,select")))) return;
+      event.preventDefault();
+      search.current.focus();
+    }
+    window.addEventListener("keydown",focusSearch);
+    return ()=>window.removeEventListener("keydown",focusSearch);
+  },[]);
   useEffect(() => {
     setPage(0);
   }, [query, active, compact]);
@@ -299,15 +320,19 @@ export function Logs({
               : "Журнал событий"}
         </h2>
         <div className="tools">
-          <label className="search">
+          <div className="search">
             <Search size={16} />
             <input
+              ref={search} maxLength={200} aria-keyshortcuts="/"
+              onKeyDown={e=>{if(e.key==="Escape")setQuery("")}}
               aria-label="Поиск по логам"
               placeholder="Поиск по логам"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-          </label>
+            {query ? <button aria-label="Очистить поиск" onClick={()=>{setQuery("");search.current?.focus()}}><X/></button> :
+              <kbd aria-hidden="true">/</kbd>}
+          </div>
           {compact && (
             <button onClick={expand}>
               Все события <ArrowRight />
@@ -340,12 +365,12 @@ export function Logs({
       </div>
       {!compact && (
         <div className="pages">
-          <button disabled={page === 0} onClick={() => setPage(page - 1)}>
+          <button aria-label="Предыдущая страница" disabled={page === 0} onClick={() => setPage(page - 1)}>
             <ChevronLeft />
           </button>
           {page + 1}
           <button
-            disabled={rows.length <= limit}
+            aria-label="Следующая страница" disabled={rows.length <= limit}
             onClick={() => setPage(page + 1)}
           >
             <ChevronRight />

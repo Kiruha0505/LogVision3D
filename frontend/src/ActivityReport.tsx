@@ -4,7 +4,7 @@ import { Logs } from "./Panels";
 import "./activity.css";
 
 const levels = ["INFO", "WARN", "ERROR", "CRITICAL"] as const;
-const colors = ["#60978a", "#dbac54", "#db7050", "#a22649"];
+const colors = ["#427cc2", "#dbac54", "#cf5e32", "#ab2246"];
 type Series = Partial<Record<(typeof levels)[number], number[]>>;
 type Report = {
   stamp: number;
@@ -35,6 +35,18 @@ function totals(groups: Series[], offset: number) {
 function summary(ns: number[]) {
   const errors = ns[2] + ns[3];
   return [num(sum(ns)), num(errors), num(ns[3]), percent(errors, sum(ns))];
+}
+
+function Difference({current, previous, index}:{
+  current:number[]; previous:number[]; index:number;
+}) {
+  if (!sum(previous) || !sum(current)) return null;
+  const value = (ns:number[]) => [sum(ns),ns[2]+ns[3],ns[3],100*(ns[2]+ns[3])/sum(ns)][index];
+  const change = Math.round((value(current)-value(previous))*10)/10;
+  return <span className={"ar-delta " + (!index || !change ? "" : change>0 ? "up" : "down")}
+    title="Разница с предыдущим периодом">
+    {change>0?"+":""}{num(change)}{index===3?" п. п.":""}
+  </span>;
 }
 
 export default function ActivityReport({ stamp }: { stamp: number }) {
@@ -192,6 +204,7 @@ export default function ActivityReport({ stamp }: { stamp: number }) {
                   }
                 </small>
                 <strong>{v}</strong>
+                <Difference current={current} previous={previous} index={i}/>
                 <small>
                   Ранее {sum(previous) ? summary(previous)[i] : "—"}
                 </small>
