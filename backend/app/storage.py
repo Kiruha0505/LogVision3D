@@ -91,6 +91,10 @@ def setup():
                      member UUID REFERENCES accounts(id) ON DELETE CASCADE,
                      role TEXT NOT NULL CHECK(role IN ('viewer','editor')),
                      PRIMARY KEY(dashboard,member))""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS ingest_sources (
+            id UUID PRIMARY KEY, label TEXT NOT NULL, services TEXT[] NOT NULL,
+            digest BYTEA UNIQUE, created TIMESTAMPTZ NOT NULL DEFAULT now(),
+            revoked TIMESTAMPTZ)""")
         conn.execute("""CREATE TABLE IF NOT EXISTS snapshots (
                      stamp BIGINT PRIMARY KEY, payload JSONB NOT NULL)""")
         conn.execute("""CREATE TABLE IF NOT EXISTS history (

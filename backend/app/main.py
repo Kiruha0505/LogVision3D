@@ -1,4 +1,6 @@
 import asyncio
+import hashlib
+import re
 import json
 import secrets
 import time
@@ -19,7 +21,7 @@ from fastapi import (
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from . import access, accounts, ingress
+from . import access, accounts, ingress, sources
 from . import storage as db
 from .admin import router as admin_router
 from .dashboards import router as dashboards
@@ -53,6 +55,7 @@ public = APIRouter(prefix="/api/v1")
 public.include_router(accounts.router)
 if ingress.LIVE:
     public.include_router(access.router)
+    public.include_router(sources.router)
 api = APIRouter(prefix="/api/v1", dependencies=[Depends(accounts.current)])
 api.include_router(dashboards)
 api.include_router(admin_router)
@@ -79,31 +82,74 @@ def ingestion_access(request: Request):
     accounts.writer(request, accounts.current(request))
 
 
-@public.post("/logs", status_code=202, dependencies=[Depends(ingestion_access)])
-def ingest(logs: Log | list[Log]):
+@public.post("/logs", status_code=202)
+def ingest(logs: Log | list[Log], request: Request, source=Depends(ingestion_access)):
     records = logs if isinstance(logs, list) else [logs]
     if not 1 <= len(records) <= 1000:
         raise HTTPException(422, "Пачка от 1 до 1000 событий")
     rows = [r.normalized() for r in records]
-    return enqueue(rows)
+    key = request.headers.get("idempotency-key")
+    payload = None
+    if key and ingress.LIVE:
+        payload = json.dumps(
+            [r.model_dump(mode="json", exclude_unset=True) for r in records],
+            sort_keys=True,
+        ).encode()
+    return enqueue(rows, source, key, payload)
 
 
-def enqueue(rows):
+def enqueue(rows, source=None, key=None, payload=None):
     batch = json.dumps(rows, ensure_ascii=False).encode()
     if ingress.LIVE:
+        uid, allowed = source or ("shared", None)
+        if allowed is not None and any(r["service"] not in allowed for r in rows):
+            raise HTTPException(403, "Источник не имеет доступа к этому сервису")
+        if key is not None and not re.fullmatch(r"[a-zA-Z0-9_.:-]{1,128}", key):
+            raise HTTPException(422, "Недопустимый Idempotency-Key")
         if len(batch) > 4 * 1024 * 1024:
             raise HTTPException(413, "Split batch")
         # Check and append in one Redis operation, even under concurrent POSTs.
-        added = db.bus.eval(
-            """if redis.call('XLEN',KEYS[1]) >= 128 then return 0 end
-               redis.call('XADD',KEYS[1],'*','batch',ARGV[1])
-               return 1""",
-            1,
-            db.STREAM,
-            batch,
-        )
+        if key:
+            # One operation for both admission and receipt. Keep the original IDs.
+            receipt = "ingest:" + uid + ":" + hashlib.sha256(key.encode()).hexdigest()
+            fingerprint = hashlib.sha256(payload).hexdigest()
+            result = json.dumps({"accepted": len(rows), "ids": [r["id"] for r in rows]})
+            added = db.bus.eval(
+                """local old=redis.call('GET',KEYS[2])
+                   if old then
+                     if string.sub(old,1,64) ~= ARGV[1] then return -1 end
+                     return string.sub(old,65)
+                   end
+                   if redis.call('XLEN',KEYS[1]) >= 128 then return 0 end
+                   redis.call('XADD',KEYS[1],'*','batch',ARGV[3])
+                   redis.call('SET',KEYS[2],ARGV[1]..ARGV[2],'EX',300)
+                   return 1""",
+                2,
+                db.STREAM,
+                receipt,
+                fingerprint,
+                result,
+                batch,
+            )
+            if added == -1:
+                raise HTTPException(
+                    409, "Idempotency-Key уже использован для другого пакета"
+                )
+            if isinstance(added, (str, bytes)):
+                return json.loads(added)
+        else:
+            added = db.bus.eval(
+                """if redis.call('XLEN',KEYS[1]) >= 128 then return 0 end
+                   redis.call('XADD',KEYS[1],'*','batch',ARGV[1])
+                   return 1""",
+                1,
+                db.STREAM,
+                batch,
+            )
         if not added:
             raise HTTPException(503, "Queue full", headers={"Retry-After": "5"})
+        if allowed is not None:
+            db.bus.set("source:last:" + uid, str(int(time.time() * 1000)))
     else:
         db.bus.xadd(db.STREAM, {"batch": batch.decode()})
     db.bus.set("last_ingest", str(int(time.time() * 1000)))

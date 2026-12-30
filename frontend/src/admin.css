@@ -159,3 +159,11 @@
 .access-area .control {
   min-height: 38px;
 }
+
+.source-create,.issued-source,.source-item {display:flex;flex-wrap:wrap;gap:12px;align-items:end;padding-block:16px}
+.source-create label {display:grid;gap:6px;flex:1;min-width:min(100%,180px);font-size:13px}
+.source-create input,.issued-source input {padding:10px;border:1px solid var(--border);border-radius:4px;background:white;min-width:0}
+.issued-source input {width:min(100%,560px);font-family:monospace}
+.source-item {align-items:center;border-top:1px solid var(--border);font-size:13px}
+.source-item div {flex:1;overflow-wrap:anywhere;min-width:min(100%,180px)}
+.source-item p {margin:4px 0}

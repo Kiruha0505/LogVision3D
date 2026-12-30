@@ -1,3 +1,4 @@
+import Sources from "./Sources";
 import { useEffect, useState } from "react";
 import {
   RefreshCw,
@@ -500,7 +501,7 @@ export default function Admin({
     <div className="activity-report admin">
       <div className="ar-line">
         <div className="ar-tabs">
-          {["Система", "Пользователи", "ML и хранение", "Журнал действий"].map(
+          {["Система", "Пользователи", "ML и хранение", "Журнал действий", ...(demo?.live ? ["Источники"] : [])].map(
             (t, i) => (
               <button key={t} aria-pressed={tab === i} onClick={() => go(i)}>
                 {t}
@@ -518,6 +519,8 @@ export default function Admin({
         <Users self={account.id} live={!!demo?.live} />
       ) : tab === 2 ? (
         <Settings />
+      ) : tab === 4 && demo?.live ? (
+        <Sources />
       ) : (
         <Audit />
       )}

@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import psycopg
 import pytest
-from app import access, accounts, admin, ingress, owner
+from app import access, accounts, admin, ingress, owner, sources
 from app import storage as db
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -38,7 +38,12 @@ def clients(monkeypatch):
             monkeypatch.setattr(ingress, "LIVE", True)
             db.setup()
             app = FastAPI()
-            for router in (access.router, accounts.router, admin.router):
+            for router in (
+                access.router,
+                accounts.router,
+                admin.router,
+                sources.router,
+            ):
                 app.include_router(router)
             yield [TestClient(app, headers=headers) for _ in range(3)]
         finally:
@@ -186,3 +191,43 @@ def test_expiry_block_and_owner_recovery(clients):
     ).is_success
     assert a.get("/auth/me").status_code == 401
     assert claim(b, invite, name="friend").status_code == 400
+
+
+def test_scoped_sources(clients, monkeypatch):
+    from app.main import enqueue
+    from fastapi import HTTPException
+
+    admin, other, _ = clients
+    setup(admin)
+    path = "/admin/sources"
+    assert other.get(path).status_code == 401
+    body = dict(label="lab", services=["Mail"], confirmation=password)
+    assert (
+        admin.post(path, json={**body, "confirmation": "invalid-password"}).status_code
+        == 403
+    )
+    result = admin.post(path, json=body)
+    assert result.status_code == 201
+    token = result.json()["token"]
+    source = sources.lookup(token)
+    assert source[1] == {"mail"}
+    assert token not in admin.get(path).text
+    with pytest.raises(HTTPException) as exc:
+        enqueue([{"service": "api", "id": "x"}], source)
+    assert exc.value.status_code == 403
+    monkeypatch.setattr(db, "STREAM", "qa:" + str(uuid4()))
+    try:
+        row = {"service": "mail", "id": "1"}
+        first = enqueue([row], source, "unique", b"batch")
+        assert enqueue([{**row, "id": "2"}], source, "unique", b"batch") == first
+        assert db.bus.xlen(db.STREAM) == 1
+        with pytest.raises(HTTPException) as err:
+            enqueue([row], source, "unique", b"different")
+        assert err.value.status_code == 409
+        assert admin.get(path).json()[0]["last"]
+        assert admin.delete(path + "/" + source[0]).status_code == 200
+        with pytest.raises(HTTPException) as revoked:
+            sources.lookup(token)
+        assert revoked.value.status_code == 401
+    finally:
+        db.bus.delete(db.STREAM, "source:last:" + source[0])
