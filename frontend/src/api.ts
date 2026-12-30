@@ -2,6 +2,7 @@ export type Cluster = {
   id: string;
   title: string;
   hint: string;
+  explanation?: {method:"rule"|"keywords";matched:number;templates:number};
   words: { word: string; weight: number }[];
   count: number;
   xyz: [number, number, number];

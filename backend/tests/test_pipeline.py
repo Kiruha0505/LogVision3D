@@ -108,7 +108,7 @@ def test_filter_before_queue(monkeypatch):
 def test_current_view_invalidates(monkeypatch):
     state = ["100", None]
     calls = []
-    monkeypatch.setattr(main, "_view", None)
+    monkeypatch.setattr(main, "_views", main.CurrentViews())
     monkeypatch.setattr(main.db.bus, "mget", lambda *args: state)
     monkeypatch.setattr(
         main, "require_snapshot", lambda stamp: {"stamp": int(state[0])}

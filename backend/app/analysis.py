@@ -128,9 +128,44 @@ def compare(vectors, truth=None, *, cluster_size=4, similarity=0.44, perplexity=
 # Правила описывают уже найденные группы. Они не участвуют в выборе кластера.
 RULES = [
     (
-        r"postgres|подключени|connection pool",
+        r"pool.{0,30}(?:exhaust|full)|исчерпан.{0,25}пул|no free connections",
+        "Исчерпан пул соединений",
+        "Сравните число занятых соединений с лимитом пула. Проверьте длительные запросы и возврат соединений в пул.",
+    ),
+    (
+        r"connection refused|отказ подключения|отказано в подключении|econnrefused",
+        "Отказ в подключении",
+        "Проверьте адрес и порт зависимости, доступность процесса и его перезапуски в начале интервала.",
+    ),
+    (
+        r"(?:redis|cache|к[еэ]ш).{0,35}(?:timeout|timed out|задерж|медлен)|тайм.?аут.{0,25}redis",
+        "Тайм-аут кеша",
+        "Сравните длительность операций с тайм-аутом клиента. Для Redis проверьте очередь и медленные команды.",
+    ),
+    (
+        r"upstream.{0,25}(?:timed out|timeout)|сервис не ответил вовремя|gateway timeout|http 504",
+        "Тайм-аут сервиса",
+        "Откройте трассировку и сравните время ожидания шлюза с длительностью запроса к зависимому сервису.",
+    ),
+    (
+        r"invalid session|неверн.{0,15}токен|сесси.{0,15}истек|session expired",
+        "Недействительный сеанс",
+        "Проверьте срок действия сеанса и время на серверах. Сравните с последней ротацией ключей.",
+    ),
+    (
+        r"transaction failed|транзакц.{0,12}отклон",
+        "Сбой транзакции",
+        "Сверьте статус операции по идентификатору запроса и проверьте причину отказа перед повтором.",
+    ),
+    (
+        r"unable to read cache|к[еэ]ш не отвечает|cache read failed",
+        "Ошибка чтения кеша",
+        "Проверьте доступность кеша из затронутого сервиса и сравните ошибки чтения с ошибками записи.",
+    ),
+    (
+        r"postgres|подключени.{0,20}(?:бд|базе)|database|connection pool",
         "Соединения с БД",
-        "Проверьте занятые соединения PostgreSQL и долгие транзакции. Сравните размер пула с лимитом подключений.",
+        "Проверьте занятые соединения с БД и долгие транзакции. Сравните размер пула с лимитом подключений.",
     ),
     (
         r"payment|плат[её]ж|оплат|банк",
@@ -143,9 +178,9 @@ RULES = [
         "Проверьте срок действия JWT, настройки проверки подписи и синхронизацию часов.",
     ),
     (
-        r"redis|cache|кеш",
-        "Задержки Redis",
-        "Сопоставьте время ответов Redis с загрузкой сервера и списком медленных команд.",
+        r"redis|cache|к[еэ]ш",
+        "Ошибки кеша",
+        "Сравните ошибки кеша по сервисам. Если используется Redis, проверьте время ответов и медленные команды.",
     ),
     (
         r"heap|memory|памят",
@@ -153,7 +188,8 @@ RULES = [
         "Проверьте динамику потребления памяти и паузы сборщика мусора. Для проверки утечки сравните снимки кучи.",
     ),
     (
-        r"api |перегруз",
+        (r"too many (?:api )?requests|rate limit|http 429|перегруз|лимит.{0,15}запрос"
+        r"|слишком много запросов|api.{0,30}(?:overload|throttl)"),
         "Перегрузка API",
         "Сопоставьте частоту запросов и лимиты API. Проверьте долю ответов HTTP 429.",
     ),
@@ -171,9 +207,13 @@ RULES = [
 
 
 def describe(texts):
+    cleaned = [
+        re.sub(r"(?i)\b(?:shard|replica|pod|partition|node|instance)[ :=_-]+\d+\b", " ", text)
+        for text in texts
+    ]
     try:
         tf = TfidfVectorizer(stop_words="english", token_pattern=r"(?u)\b\w{3,}\b")
-        weights = np.asarray(tf.fit_transform(texts).mean(axis=0)).ravel()
+        weights = np.asarray(tf.fit_transform(cleaned).mean(axis=0)).ravel()
         terms = tf.get_feature_names_out()
         words = [
             {"word": str(terms[i]), "weight": round(float(weights[i]), 3)}
@@ -185,12 +225,23 @@ def describe(texts):
         sum(bool(re.search(pat, text, re.IGNORECASE)) for text in texts)
         for pat, _, _ in RULES
     ]
-    if max(matches) >= len(texts) * 0.5:
+    matched = max(matches)
+    specific = matched > len(texts) / 2
+    if specific:
         _, title, hint = RULES[int(np.argmax(matches))]
     else:
-        title = " · ".join(w["word"] for w in words[:3]) or texts[0][:48]
+        title = " · ".join(w["word"] for w in words[:3]) or "Неопознанная группа"
         hint = "Сравните первые события группы, проверьте общие зависимости и трассировки запросов."
-    return {"title": title, "hint": hint, "words": words}
+    return {
+        "title": title,
+        "hint": hint,
+        "words": words,
+        "explanation": {
+            "method": "rule" if specific else "keywords",
+            "matched": matched if specific else 0,
+            "templates": len(texts),
+        },
+    }
 
 
 if __name__ == "__main__":

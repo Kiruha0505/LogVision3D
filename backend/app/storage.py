@@ -20,7 +20,21 @@ STREAM = "logs_processing"
 CHANNEL = "cluster:updated"
 
 
+class ReadPressure(RuntimeError):
+    """The database refused a read because its memory budget was exhausted."""
+
+
 def query(sql, params=None, rows=None):
+    try:
+        return _execute(sql, params, rows)
+    except ReadPressure:
+        # A concurrent merge can temporarily exhaust the server budget.
+        # Retry SELECT once, using smaller blocks and a single thread.
+        time.sleep(0.15 + secrets.randbelow(151) / 1000)
+        return _execute(sql, params, rows, compact=True)
+
+
+def _execute(sql, params, rows, compact=False):
     data = ""
     if rows is not None:
         data = "\n".join(json.dumps(row, ensure_ascii=False) for row in rows)
@@ -28,13 +42,19 @@ def query(sql, params=None, rows=None):
         URL,
         params={
             "query": sql,
-            "max_threads": 2,
-            "max_block_size": 8192,
+            "max_threads": 1 if compact else 2,
+            "max_block_size": 2048 if compact else 8192,
             **{"param_" + k: v for k, v in (params or {}).items()},
         },
         content=data.encode(),
     )
     if not response.is_success:
+        if (
+            rows is None
+            and sql.lstrip().upper().startswith("SELECT ")
+            and response.headers.get("X-ClickHouse-Exception-Code") == "241"
+        ):
+            raise ReadPressure("ClickHouse read temporarily unavailable")
         raise RuntimeError(f"ClickHouse HTTP {response.status_code}")
     return [json.loads(line) for line in response.text.splitlines() if line]
 

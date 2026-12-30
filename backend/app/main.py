@@ -5,7 +5,6 @@ import json
 import secrets
 import time
 from contextlib import asynccontextmanager
-from threading import Lock
 
 import psycopg
 import redis.asyncio as redis
@@ -29,6 +28,7 @@ from .dashboards import router as dashboards
 from .generator import SCENARIOS
 from .models import Demo, Log, Mode
 from .summary import summarize
+from .views import CurrentViews
 
 
 @asynccontextmanager
@@ -40,6 +40,15 @@ async def lifespan(app):
 
 
 app = FastAPI(title="LogVision 3D", version="1.0", lifespan=lifespan)
+
+
+@app.exception_handler(db.ReadPressure)
+async def read_pressure(request, exc):
+    return JSONResponse(
+        {"detail": "Хранилище временно перегружено. Повторите запрос позже."},
+        status_code=503,
+        headers={"Retry-After": "2"},
+    )
 
 
 @app.exception_handler(RequestValidationError)
@@ -244,25 +253,24 @@ def require_snapshot(stamp):
     return data
 
 
-# Only cache the current shared view, after account checks. Historical requests
-# still verify retention on every read. Bound the cache to one response.
-_view_lock = Lock()
-_view = None
+# Authorization runs before the endpoint. Cache only shared, current views.
+# Independent stripes keep slow filters from blocking all other requests.
+_views = CurrentViews()
 
 
 def current_clusters(mode, minutes, service, level):
-    global _view
-    with _view_lock:
-        generation, error = db.bus.mget("analysis:stamp", "error")
-        key = (generation, error, mode, minutes, service, level)
-        if generation and _view and _view[0] == key:
-            return Response(_view[1], media_type="application/json")
+    def build(error):
         data = require_snapshot(None)
         result = summarize(data, mode, minutes, service, level)
-        response = JSONResponse({**result, "error": error, "refresh": db.REFRESH})
-        if generation == str(data["stamp"]) and len(response.body) <= 4 * 1024**2:
-            _view = key, response.body
-        return response
+        raw = JSONResponse({**result, "error": error, "refresh": db.REFRESH}).body
+        return str(data["stamp"]), raw
+
+    body = _views.read(
+        (mode, minutes, service, level),
+        lambda: db.bus.mget("analysis:stamp", "error"),
+        build,
+    )
+    return Response(body, media_type="application/json")
 
 
 @api.get("/clusters")
@@ -273,7 +281,7 @@ def clusters(
     level: str = "",
     stamp: int | None = None,
 ):
-    if stamp is None and not service and not level and mode == "semantic":
+    if stamp is None and len(service) <= 60 and len(level) <= 8:
         return current_clusters(mode, minutes, service, level)
     data = require_snapshot(stamp)
     result = summarize(data, mode, minutes, service, level)

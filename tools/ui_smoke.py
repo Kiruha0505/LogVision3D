@@ -1,7 +1,8 @@
-from playwright.sync_api import sync_playwright
 import secrets
-from pathlib import Path
 import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
 
 env_path = Path(__file__).resolve().parents[1] / ".env"
 config = dict(
@@ -38,6 +39,29 @@ with sync_playwright() as pw:
     p.locator(".critical-link").wait_for()
     p.locator(".incident").first.wait_for()
     p.locator("canvas").first.wait_for()
+    sky = p.locator(".sky")
+    sky.focus()
+    for key in ("ArrowRight", "=", "Home"):
+        sky.press(key)
+    p.get_by_title("Исходная проекция t-SNE без раздвижения сфер").click()
+    p.get_by_text("t-SNE · исходная", exact=True).wait_for()
+    p.get_by_title("Раздвинуть сферы для чтения").click()
+    labels = p.get_by_title("Подписи", exact=True)
+    labels.click()
+    assert p.locator(".anchor").count() == 0
+    labels.click()
+    p.locator(".anchor:visible").first.wait_for()
+    p.wait_for_function("""() => {
+        const labels = [...document.querySelectorAll('.space .anchor')]
+            .filter(el => getComputedStyle(el).visibility === 'visible');
+        const obstacles = [...document.querySelectorAll('.map-tools, .zoom, .legend')];
+        const rects = [...labels, ...obstacles].map(el => el.getBoundingClientRect());
+        return labels.length > 0 && labels.every((el, i) => {
+            const a = rects[i];
+            return rects.slice(i + 1).every(b => a.right <= b.left || a.left >= b.right ||
+                a.bottom <= b.top || a.top >= b.bottom);
+        });
+    }""")
     print(p.locator(".scope").inner_text(), p.locator("canvas").count(), errs)
 
     p.get_by_text("Кластеры P1", exact=True).click()

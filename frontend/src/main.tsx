@@ -140,6 +140,7 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
     };
   }, []);
   useEffect(() => {
+    if (!visible) return;
     let alive = true;
     api<Demo>("/demo")
       .then((d) => {
@@ -164,12 +165,11 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
     return () => {
       alive = false;
     };
-  }, [params, stamp, stamp ? 0 : tick]);
+  }, [params, stamp, stamp ? 0 : tick, visible]);
   const stale = !stamp && snapshot && now - snapshot.stamp > Math.max(45000, snapshot.refresh * 3000);
   const clusters = snapshot?.clusters || [],
     noise = snapshot?.anomalies || null;
-  const selected =
-    active === "noise" ? noise : clusters.find((c) => c.id === active);
+
   const all = noise ? [...clusters, noise] : clusters;
   const counts = all.reduce((a, c) => a + c.count, 0);
   const trend = Array.from({ length: all[0]?.trend.length ?? 30 }, (_, i) =>
@@ -177,6 +177,7 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
   );
   const totalCritical = clusters.filter((c) => c.priority === 1).length;
   const displayed = onlyP1 ? clusters.filter(c => c.priority === 1) : clusters;
+  const selected = active === "noise" && !onlyP1 ? noise : displayed.find(c => c.id === active);
   const ordered = order === "priority" ? displayed : [...displayed].sort((a,b) =>
     order === "count" ? b.count-a.count : b.last-a.last);
   const reset = () => {
@@ -441,7 +442,16 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
               </div>
             </section>
             <div className={map ? "workspace" : "workspace compact-work"}>
-              {map && visible && <MapBoundary><Suspense fallback={<div className="space">Загрузка карты…</div>}><Scene
+              {map && visible && snapshot && !displayed.length && (onlyP1 || !noise) ?
+                <div className="space card map-unavailable">
+                  <div>
+                    <strong role="status">{onlyP1 ? "Критических групп P1 нет" : "В этом интервале нет событий по выбранным условиям"}</strong>
+                    <p>{onlyP1 ? "Посмотрите группы остальных приоритетов." : "Проверьте фильтры, интервал и поступление логов."}</p>
+                    {onlyP1 ? <button className="control" onClick={()=>showP1(false)}>Все приоритеты</button> :
+                      (service || level || minutes !== 15) && <button className="control" onClick={reset}>Сбросить фильтры</button>}
+                  </div>
+                </div> :
+                map && visible && <MapBoundary><Suspense fallback={<div className="space">Загрузка карты…</div>}><Scene
                 groups={displayed}
                 noise={onlyP1 ? null : noise}
                 active={active}

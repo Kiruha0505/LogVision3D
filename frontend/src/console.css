@@ -135,3 +135,30 @@ main .primary:hover:not(:disabled),.db-primary.control:hover:not(:disabled) {bac
   .metrics > :nth-child(even) {border-right:none}
 }
 @media(max-width:420px){.incident b {margin-left:auto}.incident .title{min-width:0}.search kbd{display:none}}
+
+.space .anchor {max-width:min(var(--label-width, 182px), 52%);padding:4px 7px;gap:5px}
+.space.dense-map .anchor b {display:none}
+.space .anchor span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.space .anchor i,.space .anchor b {flex-shrink:0}
+.space .anchor:focus-visible {outline-color:#98d6ff}
+.hint-source {display:block;line-height:1.55;color:#425875}
+@media(min-width:1050px){
+  .heading {margin:14px 0 12px}
+  .scope {padding:8px 0}
+  .metrics > :is(div,button),.metrics > :first-child {padding-block:10px}
+  .workspace {height:clamp(496px,calc(100vh - 322px),810px)}
+}
+
+.space .map-tools button[aria-pressed=true] {background:#294775;border-color:#659ae5;color:white}
+@media(max-width:500px){
+ .map-title {font-size:0;gap:4px;left:8px}
+ .map-title small {font-size:10px}
+ .map-tools {right:7px;gap:3px}
+ .space .anchor {font-size:10px;gap:4px}
+}
+
+.space .map-title .layout-tag {color:#b9c9de}
+@media(max-width:600px){.layout-tag{display:none}}
+
+.sky:focus-visible {outline:3px solid #98d6ff;outline-offset:-4px}
+.map-unavailable .control {background:#254675;color:white;border-color:#7292b8}

@@ -208,6 +208,11 @@ export function Details({
         </div>
         <Examples key={c.id} id={c.id} params={params}/>
         <h3>Что проверить</h3>
+        {c.explanation && <small className="hint-source">
+          {c.explanation.method === "rule"
+            ? "Правило совпало с " + c.explanation.matched + " из " + c.explanation.templates + " шаблонов группы в часовом снимке."
+            : "Тема по ключевым словам. Для этой группы доступна общая рекомендация."}
+        </small>}
         <p>{c.hint}</p>
         {c.rate_comparison && <p className="rate-note">
           За последние {c.rate_comparison.seconds} с зарегистрировано {num(c.rate_comparison.recent)} событий.
