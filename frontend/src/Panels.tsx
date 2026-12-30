@@ -394,26 +394,42 @@ export function EventCard({
   const [chosen,setChosen] = useState(initial);
   const [chain,setChain] = useState<Row[]>([]);
   const [failed,setFailed] = useState(false);
+  const [cursor,seek] = useState("");
+  const [loading,busy] = useState(false);
+  const [more,setMore] = useState(false);
+  const [attempt,retry] = useState(0);
   const traceId=initial.metadata.trace_id;
   useEffect(()=>{
     if(!traceId)return;
     let active=true;
-    api<Row[]>("/traces?trace_id="+encodeURIComponent(traceId))
-      .then(data=>{if(active)setChain(data)})
-      .catch(()=>{if(active)setFailed(true)});
+    busy(true);
+    setFailed(false);
+    api<Row[]>("/traces?trace_id="+encodeURIComponent(traceId)+cursor)
+      .then(data=>{
+        if(!active)return;
+        setMore(data.length>200);
+        setChain(old=>cursor ? old.concat(data.slice(0,200)) : data.slice(0,200));
+      })
+      .catch(()=>{if(active)setFailed(true)})
+      .finally(()=>{if(active)busy(false)});
     return ()=>{active=false};
-  },[traceId]);
+  },[traceId,cursor,attempt]);
   return (
     <Modal close={close} title="Подробности события">
-      {failed&&<p>Ошибка загрузки трассировки</p>}
+      {failed&&<p>Ошибка загрузки трассировки <button onClick={()=>retry(n=>n+1)}>Повторить</button></p>}
       {chain.length>1&&<section className="chain">
-        <h3>События одного запроса {chain.length>200&&"· первые 200"}</h3>
-        {chain.slice(0,200).map(row=><button key={row.id} aria-pressed={row.id===chosen.id} onClick={()=>setChosen(row)}>
+        <h3>События одного запроса · {chain.length}{more&&"+"}</h3>
+        {chain.map(row=><button key={row.id} aria-pressed={row.id===chosen.id} onClick={()=>setChosen(row)}>
           <small>+{num(row.ts-chain[0].ts)} мс</small>
           <strong>{row.service}</strong>
           <span>{row.message.split(" | request_id=")[0]}</span>
         </button>)}
       </section>}
+      {loading&&<p role="status">Загрузка событий…</p>}
+      {more&&!loading&&!failed&&<button className="control" onClick={()=>{
+        const last=chain[chain.length-1];
+        seek("&after_ts="+last.ts+"&after_id="+encodeURIComponent(last.id));
+      }}>Показать следующие события</button>}
       <div className="tools">
         <span className={chosen.level}>{chosen.level}</span>
         <b>{chosen.service}</b>

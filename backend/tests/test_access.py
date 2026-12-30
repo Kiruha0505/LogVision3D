@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import psycopg
 import pytest
-from app import access, accounts, admin, ingress, owner, sources
+from app import access, accounts, admin, dashboards, ingress, owner, sources
 from app import storage as db
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -43,6 +43,7 @@ def clients(monkeypatch):
                 accounts.router,
                 admin.router,
                 sources.router,
+                dashboards.router,
             ):
                 app.include_router(router)
             yield [TestClient(app, headers=headers) for _ in range(3)]
@@ -231,3 +232,22 @@ def test_scoped_sources(clients, monkeypatch):
         assert revoked.value.status_code == 401
     finally:
         db.bus.delete(db.STREAM, "source:last:" + source[0])
+
+
+def test_personal_templates(clients):
+    a, b, c = clients
+    setup(a)
+    claim(b, issue(a).json()["code"]).raise_for_status()
+    claim(c, issue(a, name="viewer", role="observer").json()["code"], name="viewer").raise_for_status()
+    path = "/dashboards/templates/me"
+    empty = {"revision": 0, "items": []}
+    assert b.get(path).json() == empty
+    config = dict(group="topic", minutes=60, metric="count", view="lines",
+                  filters=dict(service=[], topic=[], level=["ERROR"]), text="demo")
+    body = dict(revision=0, items=[dict(name="mine", config=config)])
+    saved = b.post(path, json=body).raise_for_status().json()
+    assert saved == b.get(path).json() == dict(body, revision=1)
+    assert a.get(path).json() == empty
+    assert b.post(path, json=body).status_code == 409
+    assert c.post(path, json=body).status_code == 403
+    assert b.post(path, json=dict(empty, revision=1)).json() == dict(empty, revision=2)

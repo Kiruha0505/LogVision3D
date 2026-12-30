@@ -57,6 +57,9 @@ def setup():
         conn.execute("""CREATE TABLE IF NOT EXISTS accounts (
                      id UUID PRIMARY KEY, username TEXT UNIQUE NOT NULL, salt BYTEA NOT NULL,
                      digest BYTEA NOT NULL, home UUID REFERENCES dashboards(id) ON DELETE SET NULL)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS chart_templates (
+                     owner UUID PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+                     revision BIGINT NOT NULL, items JSONB NOT NULL)""")
         conn.execute("""ALTER TABLE dashboards ADD COLUMN IF NOT EXISTS owner UUID
                      REFERENCES accounts(id) ON DELETE CASCADE""")
         conn.execute("""ALTER TABLE accounts

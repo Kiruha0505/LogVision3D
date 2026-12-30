@@ -292,10 +292,21 @@ def read_logs(where, params, limit, offset, *, oldest=False, prefilter=False):
 
 
 @api.get("/traces")
-def trace(trace_id: str = Query(min_length=1, max_length=256)):
+def trace(
+    trace_id: str = Query(min_length=1, max_length=256),
+    after_ts: int | None = Query(None, ge=0, le=253402300799999),
+    after_id: str | None = Query(None, min_length=1, max_length=64),
+):
+    if (after_ts is None) != (after_id is None):
+        raise HTTPException(422, "Incomplete cursor")
+    suffix = ""
+    params = {"trace": trace_id}
+    if after_id:
+        suffix = " AND (ts,id) > ({at:UInt64},{last:String})"
+        params.update(at=after_ts, last=after_id)
     return read_logs(
-        "JSONExtractString(metadata,'trace_id')={trace:String}",
-        {"trace": trace_id},
+        "JSONExtractString(metadata,'trace_id')={trace:String}" + suffix,
+        params,
         201,
         0,
         oldest=True,

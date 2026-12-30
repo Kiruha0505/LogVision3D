@@ -476,7 +476,7 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
               </button>
             </div>
             {custom === 1 ? (
-              <ChartBuilder stamp={snapshot.stamp} />
+              <ChartBuilder stamp={snapshot.stamp} profileAllowed={account.role !== "observer"} />
             ) : (
               custom === 0 && (
                 <>
