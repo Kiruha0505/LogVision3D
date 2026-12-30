@@ -57,6 +57,11 @@ def setup():
         conn.execute("""CREATE TABLE IF NOT EXISTS accounts (
                      id UUID PRIMARY KEY, username TEXT UNIQUE NOT NULL, salt BYTEA NOT NULL,
                      digest BYTEA NOT NULL, home UUID REFERENCES dashboards(id) ON DELETE SET NULL)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS incidents (
+            id UUID PRIMARY KEY, source JSONB UNIQUE NOT NULL, summary JSONB NOT NULL,
+            assignee UUID REFERENCES accounts(id) ON DELETE SET NULL,
+            resolved BOOLEAN NOT NULL DEFAULT FALSE, note TEXT NOT NULL DEFAULT '',
+            revision BIGINT NOT NULL DEFAULT 1, updated TIMESTAMPTZ NOT NULL DEFAULT now())""")
         conn.execute("""CREATE TABLE IF NOT EXISTS chart_templates (
                      owner UUID PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
                      revision BIGINT NOT NULL, items JSONB NOT NULL)""")

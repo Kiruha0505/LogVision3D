@@ -21,7 +21,7 @@ from fastapi import (
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from . import access, accounts, ingress, sources
+from . import access, accounts, incidents, ingress, sources
 from . import storage as db
 from .admin import router as admin_router
 from .dashboards import router as dashboards
@@ -58,6 +58,7 @@ if ingress.LIVE:
     public.include_router(sources.router)
 api = APIRouter(prefix="/api/v1", dependencies=[Depends(accounts.current)])
 api.include_router(dashboards)
+api.include_router(incidents.router)
 api.include_router(admin_router)
 
 

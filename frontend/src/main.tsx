@@ -24,6 +24,7 @@ import "./workspace.css";
 import { api, clock, num, type Demo, type Snapshot } from "./api";
 const Scene = lazy(() => import("./Scene"));
 import ActivityReport from "./ActivityReport";
+import { Incidents, StartCase } from "./Incidents";
 import ChartBuilder from "./ChartBuilder";
 import Dashboards from "./Dashboards";
 import AccountGate from "./Account";
@@ -429,6 +430,9 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
               {selected ? (
                 <Details
                   c={selected}
+                  extra={snapshot && selected.id !== "noise" && account.role !== "observer" &&
+                    <StartCase source={{stamp:snapshot.stamp,gid:selected.id,mode,minutes,level,service}}
+                      done={()=>go(3)}/>}
                   params={params + "&stamp=" + snapshot?.stamp}
                   back={() => setActive("")}
                   open={() => setPage(1)}
@@ -509,6 +513,15 @@ function App({ account, logout }: { account: Account; logout: () => void }) {
             }}
           />
         )}
+        {page === 3 && <Incidents account={account} open={async s=>{
+          try {
+            const query = new URLSearchParams({mode:s.mode,minutes:String(s.minutes),
+              level:s.level,service:s.service,stamp:String(s.stamp)});
+            const data=await api<Snapshot>("/clusters?"+query);
+            go(0);setSnapshot(data);setStamp(s.stamp);setMinutes(s.minutes);
+            setService(s.service);setLevel(s.level);setMode(s.mode);setActive(s.gid);
+          } catch {setError("Снимок недоступен. Сводка и заметка сохранены в карточке.");}
+        }}/>}
         {page === 3 && (
           <History
             pick={(ts) => {

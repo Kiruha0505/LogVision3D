@@ -326,10 +326,19 @@ def test_dashboard():
                     .json()
                 )
                 first = chain[0]
-                tail = client.get("traces", params=dict(
-                    trace_id=trace_id, after_ts=first["ts"], after_id=first["id"]
-                )).raise_for_status().json()
-                assert tail[:len(chain)-1] == chain[1:]
+                tail = (
+                    client.get(
+                        "traces",
+                        params=dict(
+                            trace_id=trace_id,
+                            after_ts=first["ts"],
+                            after_id=first["id"],
+                        ),
+                    )
+                    .raise_for_status()
+                    .json()
+                )
+                assert tail[: len(chain) - 1] == chain[1:]
                 assert chain and all(
                     row["metadata"]["trace_id"] == trace_id for row in chain
                 )

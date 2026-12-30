@@ -147,11 +147,13 @@ function Examples({id, params}: {id:string; params:string}) {
 
 export function Details({
   c,
+  extra,
   params,
   back,
   open,
 }: {
   c: Cluster;
+  extra?: React.ReactNode;
   params: string;
   back: () => void;
   open: () => void;
@@ -176,6 +178,7 @@ export function Details({
           <b>{num(c.count)} событий</b>
         </div>
         <h2>{c.title}</h2>
+        {extra}
         <div className="chips">
           {Object.entries(c.services).map(([s, n]) => (
             <span key={s}>

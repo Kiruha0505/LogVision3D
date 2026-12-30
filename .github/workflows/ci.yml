@@ -43,6 +43,11 @@ jobs:
           PY
       - name: Run unit and integration tests
         run: docker compose exec -T -e LIVE_URL=http://frontend backend python -m pytest -q -p no:cacheprovider tests
+      - name: Verify Demo navigation, profile charts and team workflow in Chrome
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ui"
+          "$RUNNER_TEMP/ui/bin/python" -m pip install playwright==1.66.1
+          "$RUNNER_TEMP/ui/bin/python" tools/ui_smoke.py --disposable-demo
       - name: Show service status
         if: failure()
         run: docker compose ps -a

@@ -54,7 +54,9 @@ def templates(user: Writer):
         row = conn.execute(
             "SELECT revision,items FROM chart_templates WHERE owner=%s", (user,)
         ).fetchone()
-        return dict(revision=row[0], items=row[1]) if row else dict(revision=0, items=[])
+        return (
+            dict(revision=row[0], items=row[1]) if row else dict(revision=0, items=[])
+        )
 
 
 @router.post("/templates/me")
@@ -66,13 +68,14 @@ def save_templates(body: Library, user: Writer):
         if body.revision == 0:
             row = conn.execute(
                 """INSERT INTO chart_templates VALUES (%s,1,%s)
-                   ON CONFLICT DO NOTHING RETURNING revision""", (user, Jsonb(items))
+                   ON CONFLICT DO NOTHING RETURNING revision""",
+                (user, Jsonb(items)),
             ).fetchone()
         else:
             row = conn.execute(
                 """UPDATE chart_templates SET items=%s, revision=revision+1
                    WHERE owner=%s AND revision=%s RETURNING revision""",
-                (Jsonb(items), user, body.revision)
+                (Jsonb(items), user, body.revision),
             ).fetchone()
         if not row:
             raise HTTPException(409, "Refresh templates")
@@ -253,7 +256,8 @@ def share(uid: UUID, user: User, body: Grant):
         if not board["author"]:
             raise HTTPException(422, "Общий дашборд уже доступен всем")
         target = conn.execute(
-            "SELECT id FROM accounts WHERE username=%s AND NOT pending AND NOT blocked", (body.username.lower(),)
+            "SELECT id FROM accounts WHERE username=%s AND NOT pending AND NOT blocked",
+            (body.username.lower(),),
         ).fetchone()
         if not target:
             raise HTTPException(

@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import psycopg
 import pytest
-from app import access, accounts, admin, dashboards, ingress, owner, sources
+from app import access, accounts, admin, dashboards, incidents, ingress, owner, sources
 from app import storage as db
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -44,6 +44,7 @@ def clients(monkeypatch):
                 admin.router,
                 sources.router,
                 dashboards.router,
+                incidents.router,
             ):
                 app.include_router(router)
             yield [TestClient(app, headers=headers) for _ in range(3)]
@@ -238,12 +239,20 @@ def test_personal_templates(clients):
     a, b, c = clients
     setup(a)
     claim(b, issue(a).json()["code"]).raise_for_status()
-    claim(c, issue(a, name="viewer", role="observer").json()["code"], name="viewer").raise_for_status()
+    claim(
+        c, issue(a, name="viewer", role="observer").json()["code"], name="viewer"
+    ).raise_for_status()
     path = "/dashboards/templates/me"
     empty = {"revision": 0, "items": []}
     assert b.get(path).json() == empty
-    config = dict(group="topic", minutes=60, metric="count", view="lines",
-                  filters=dict(service=[], topic=[], level=["ERROR"]), text="demo")
+    config = dict(
+        group="topic",
+        minutes=60,
+        metric="count",
+        view="lines",
+        filters=dict(service=[], topic=[], level=["ERROR"]),
+        text="demo",
+    )
     body = dict(revision=0, items=[dict(name="mine", config=config)])
     saved = b.post(path, json=body).raise_for_status().json()
     assert saved == b.get(path).json() == dict(body, revision=1)
@@ -251,3 +260,35 @@ def test_personal_templates(clients):
     assert b.post(path, json=body).status_code == 409
     assert c.post(path, json=body).status_code == 403
     assert b.post(path, json=dict(empty, revision=1)).json() == dict(empty, revision=2)
+
+
+def test_team_incident(clients, monkeypatch):
+    a, b, c = clients
+    setup(a)
+    claim(b, issue(a).json()["code"]).raise_for_status()
+    claim(
+        c, issue(a, name="viewer", role="observer").json()["code"], name="viewer"
+    ).raise_for_status()
+    monkeypatch.setattr(db, "snapshot", lambda stamp: {"stamp": stamp})
+    cluster = dict(id="g", title="Timeout", count=4, priority=2, services={"api": 4})
+    monkeypatch.setattr(incidents, "summarize", lambda *args: dict(clusters=[cluster]))
+    ref = dict(
+        gid="g", stamp=12345678, minutes=15, mode="semantic", level="", service=""
+    )
+    path = "/incidents"
+    assert c.post(path, json=ref).status_code == 403
+    item = a.post(path, json=ref).raise_for_status().json()
+    assert b.post(path, json=ref).json() == item
+    url = path + "/" + item["id"]
+    take = dict(action="take", revision=1)
+    assert b.post(url, json=take).status_code == 200
+    assert a.post(url, json=take).status_code == 409
+    close = dict(action="resolve", revision=2, note="done token=secret")
+    assert a.post(url, json=close).status_code == 403
+    assert b.post(url, json=close).status_code == 200
+    monkeypatch.setattr(db, "snapshot", lambda stamp: None)
+    assert a.post(path, json=ref).status_code == 404
+    (row,) = c.get(path).json()
+    assert row["resolved"] and row["note"] == "done token=[hidden]"
+    assert row["summary"]["priority"] == 2 and row["source"] == ref
+    assert a.post(url, json=dict(action="reopen", revision=3)).status_code == 200
