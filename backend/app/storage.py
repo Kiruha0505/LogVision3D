@@ -15,9 +15,7 @@ REDIS = os.getenv("REDIS_URL", "redis://localhost:6379")
 DAYS = max(1, int(os.getenv("RETENTION_DAYS", "7")))
 REFRESH = max(3, int(os.getenv("REFRESH", "10")))
 bus = redis.Redis.from_url(REDIS, decode_responses=True)
-http = httpx.Client(
-    auth=("vision", os.getenv("CH_PASSWORD", "")), timeout=40
-)
+http = httpx.Client(auth=("vision", os.getenv("CH_PASSWORD", "")), timeout=40)
 STREAM = "logs_processing"
 CHANNEL = "cluster:updated"
 
@@ -81,7 +79,9 @@ def setup():
                      id INT PRIMARY KEY CHECK(id=1), days INT NOT NULL,
                      cluster_size INT NOT NULL DEFAULT 4, similarity REAL NOT NULL DEFAULT 0.44,
                      perplexity INT NOT NULL DEFAULT 6)""")
-        conn.execute("ALTER TABLE runtime_settings ADD COLUMN IF NOT EXISTS important_services text[]")
+        conn.execute(
+            "ALTER TABLE runtime_settings ADD COLUMN IF NOT EXISTS important_services text[]"
+        )
         conn.execute(
             "INSERT INTO runtime_settings(id,days) VALUES(1,%s) ON CONFLICT DO NOTHING",
             (DAYS,),
@@ -129,10 +129,17 @@ def settings(conn=None):
         "SELECT days,cluster_size,round(similarity::numeric,2),perplexity,important_services FROM runtime_settings WHERE id=1"
     ).fetchone()
     return dict(
-        days=row[0], cluster_size=row[1], similarity=float(row[2]), perplexity=row[3],
-        important_services=row[4] if row[4] is not None else (
-            [] if os.getenv("LOGVISION_MODE") == "live" else ["auth", "database", "payment"]
-        )
+        days=row[0],
+        cluster_size=row[1],
+        similarity=float(row[2]),
+        perplexity=row[3],
+        important_services=row[4]
+        if row[4] is not None
+        else (
+            []
+            if os.getenv("LOGVISION_MODE") == "live"
+            else ["auth", "database", "payment"]
+        ),
     )
 
 
@@ -153,9 +160,9 @@ def save(snapshot, days=DAYS):
             (snapshot["stamp"] - days * 86400000,),
         )
     with bus.pipeline() as p:
-        p.set("snapshot", payload).delete("error").publish(
-            CHANNEL, snapshot["stamp"]
-        ).execute()
+        p.set("snapshot", payload).set("analysis:stamp", snapshot["stamp"]).delete(
+            "error"
+        ).publish(CHANNEL, snapshot["stamp"]).execute()
 
 
 def snapshot(stamp=None):

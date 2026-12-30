@@ -49,3 +49,30 @@ jobs:
       - name: Stop disposable stack
         if: always() && hashFiles('.env') != ''
         run: docker compose down --volumes
+
+  live:
+    name: Fresh Live over HTTPS
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      COMPOSE_PROJECT_NAME: lvqa39158
+      TLS_PORT: "39158"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Configure disposable Live and localhost certificate
+        run: |
+          mkdir -p .local/qa-live
+          cp setup.py .local/qa-live/
+          python3 .local/qa-live/setup.py live
+          sed -i 's/^COMPOSE_PROJECT_NAME=.*/COMPOSE_PROJECT_NAME=lvqa39158/' .local/qa-live/.env
+          echo TLS_PORT=39158 >> .local/qa-live/.env
+          python3 tools/local_tls.py
+      - name: Verify administrator, source scope, delivery and revocation
+        run: |
+          docker compose --env-file .local/qa-live/.env -f compose.yaml -f compose.tls.yaml up -d --wait --build --wait-timeout 180
+          python3 tools/live_smoke.py
+      - name: Stop disposable Live
+        if: always() && hashFiles('.local/qa-live/.env') != ''
+        run: docker compose --env-file .local/qa-live/.env -f compose.yaml -f compose.tls.yaml down --volumes

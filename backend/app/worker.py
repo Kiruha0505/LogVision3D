@@ -1,7 +1,7 @@
 """Один потребитель Redis Streams. Подтверждение после записи пачки в ClickHouse."""
 
 import hashlib
-import json
+from pathlib import Path
 import time
 import traceback
 from collections import Counter
@@ -32,6 +32,13 @@ def select_templates(data, limit=1500):
 class Analyzer:
     def __init__(self):
         self.encoder = Encoder()
+        # Namespace the embedding cache without modifying existing log keys.
+        model = Path(__file__).resolve().parents[1] / "model"
+        digest = hashlib.sha256(b"normalizer-v1:mean-pooling-128:")
+        for name in ("model_quint8_avx2.onnx", "tokenizer.json"):
+            with (model / name).open("rb") as f:
+                digest.update(hashlib.file_digest(f, "sha256").digest())
+        self.prefix = digest.hexdigest()[:20] + ":"
         self.vectors = {}
         self.last = None
         self.groups = {}
@@ -44,17 +51,25 @@ class Analyzer:
         start = time.perf_counter()
         if not self.vectors and keys:
             saved = db.query(
-                "SELECT key, vector FROM embeddings FINAL LIMIT 5000 FORMAT JSONEachRow"
+                "SELECT key, vector FROM embeddings FINAL WHERE startsWith(key,{prefix:String}) LIMIT 5000 FORMAT JSONEachRow",
+                {"prefix": self.prefix},
             )
-            self.vectors.update({r["key"]: r["vector"] for r in saved})
+            self.vectors.update(
+                {r["key"].removeprefix(self.prefix): r["vector"] for r in saved}
+            )
         new = [k for k in keys if k not in self.vectors]
         if new:
             vectors = self.encoder.encode([templates[k] for k in new])
-            data = [{"key": k, "vector": v.tolist()} for k, v in zip(new, vectors)]
+            data = [
+                {"key": self.prefix + k, "vector": v.tolist()}
+                for k, v in zip(new, vectors)
+            ]
             db.query(
                 "INSERT INTO embeddings (key,vector) FORMAT JSONEachRow", rows=data
             )
-            self.vectors.update({r["key"]: r["vector"] for r in data})
+            self.vectors.update(
+                {r["key"].removeprefix(self.prefix): r["vector"] for r in data}
+            )
         self.vectors = {k: self.vectors[k] for k in keys}
         samples = np.asarray(list(self.vectors.values()), dtype=np.float32).reshape(
             -1, 384
@@ -112,6 +127,7 @@ class Analyzer:
             metrics,
             total_ms=round((time.perf_counter() - start) * 1000),
             encoded=len(new),
+            model_version=self.prefix[:-1],
             config=config,
         )
         return groups, self.metrics
@@ -163,26 +179,11 @@ class Analyzer:
 
 def run():
     analyzer = Analyzer()
-    deadline = 0
     while True:
         try:
-            # Читаем от начала очереди, удаляем только обработанные записи.
-            records = db.bus.xrange(db.STREAM, count=20)
-            if records:
-                rows = [r for _, fields in records for r in json.loads(fields["batch"])]
-                db.query(
-                    "INSERT INTO logs (id,ts,service,level,message,metadata,text,key) FORMAT JSONEachRow",
-                    rows=rows,
-                )
-                db.bus.xdel(db.STREAM, *(k for k, _ in records))
-            if time.monotonic() >= deadline:
-                analyzer.refresh()
-                deadline = time.monotonic() + db.REFRESH
-            if not records:
-                time.sleep(0.25)
-            elif len(records) < 20:
-                time.sleep(0.5)
-        except Exception as error:  # noqa: BLE001 — сохраняем задание и повторяем цикл после сбоя модели
+            analyzer.refresh()
+            time.sleep(db.REFRESH)
+        except Exception as error:
             traceback.print_exc()
             try:
                 db.bus.set("error", type(error).__name__)

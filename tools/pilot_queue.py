@@ -9,7 +9,7 @@ from pilot_load import ctx, dc, headers, server, tag, url
 
 if __name__ == "__main__":
     assert server("from app import storage as d;print(d.bus.xlen(d.STREAM))") == "0"
-    subprocess.run(dc + ["stop", "worker"], check=True)
+    subprocess.run(dc + ["stop", "writer"], check=True)
     try:
         with httpx.Client(
             base_url=url, verify=ctx, trust_env=False, headers=headers
@@ -33,7 +33,7 @@ if __name__ == "__main__":
                 time.sleep(0.026)
             print("128 accepted, 129th deferred")
     finally:
-        subprocess.run(dc + ["start", "worker"], check=True)
+        subprocess.run(dc + ["start", "writer"], check=True)
     start = time.monotonic()
     while time.monotonic() - start < 120:
         check = server(

@@ -70,6 +70,27 @@ def health():
     }
 
 
+@app.get("/ready/{stage}")
+def readiness(stage: str):
+    if stage not in ("ingest", "analysis"):
+        raise HTTPException(404)
+    try:
+        if stage == "ingest":
+            ready = bool(
+                db.bus.exists("writer:alive")
+                and not db.bus.get("writer:error")
+                and db.bus.xlen(db.STREAM) < 128
+            )
+        else:
+            stamp = int(db.bus.get("analysis:stamp") or 0)
+            ready = not db.bus.get("error") and 0 <= time.time() * 1000 - stamp < max(
+                45000, db.REFRESH * 3000
+            )
+    except db.redis.RedisError:
+        ready = False
+    return JSONResponse({"ready": ready}, status_code=200 if ready else 503)
+
+
 def ingestion_access(request: Request):
     if ingress.LIVE:
         return ingress.authorize(request)

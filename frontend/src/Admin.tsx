@@ -23,6 +23,10 @@ type Status = {
   redis_ms: number;
   ch_ms: number;
   rows: number;
+  writer: boolean;
+  writer_error?: string;
+  queue_age: number;
+  rejected: number;
   worker: boolean;
   generator: boolean;
   error?: string;
@@ -161,7 +165,10 @@ function Health({
                   : "Нет сигнала",
                 demo?.scenarios[demo.mode] ?? "—",
               ],
-              ["Очередь Redis", true, num(s.queue), "Пачек ждут обработки"],
+              ["Запись в БД", s.writer && !s.writer_error,
+              s.writer_error || (s.writer ? "Работает" : "Нет сигнала"),
+              "Отклонено пакетов в буфере · " + s.rejected],
+            ["Очередь Redis", s.queue < 128, num(s.queue), "Ожидание старейшего пакета · " + s.queue_age + " с"],
             ] as const
           ).filter(([name]) => !demo?.live || name !== "Генератор").map(([name, ok, value, sub]) => (
             <article key={name} className="card">

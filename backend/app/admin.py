@@ -28,7 +28,9 @@ class Options(BaseModel):
     similarity: float = Field(ge=0, le=1, multiple_of=0.01)
     perplexity: int = Field(ge=2, le=50)
     days: int = Field(ge=1, le=365)
-    important_services: list[Annotated[str, Field(pattern=r"^[a-zA-Z0-9._-]{1,60}$")]] | None = Field(default=None, max_length=100)
+    important_services: (
+        list[Annotated[str, Field(pattern=r"^[a-zA-Z0-9._-]{1,60}$")]] | None
+    ) = Field(default=None, max_length=100)
     confirm_shorter: bool = False
 
 
@@ -58,7 +60,9 @@ def update_user(uid: UUID, body: Change, user: Admin):
         ).fetchone()
         if not row:
             raise HTTPException(404, "Пользователь не найден")
-        conn.execute("DELETE FROM access_codes WHERE subject=%s OR issuer=%s", (uid, uid))
+        conn.execute(
+            "DELETE FROM access_codes WHERE subject=%s OR issuer=%s", (uid, uid)
+        )
         if body.role != "admin":
             conn.execute(
                 """UPDATE accounts SET home=NULL WHERE id=%s AND home IN
@@ -106,9 +110,15 @@ def configure(body: Options, user: Admin):
         conn.execute(
             """UPDATE runtime_settings SET days=%s,cluster_size=%s,
                      similarity=%s,perplexity=%s,important_services=%s WHERE id=1""",
-            (body.days, body.cluster_size, body.similarity, body.perplexity,
-             previous["important_services"] if body.important_services is None
-             else sorted({name.lower() for name in body.important_services})),
+            (
+                body.days,
+                body.cluster_size,
+                body.similarity,
+                body.perplexity,
+                previous["important_services"]
+                if body.important_services is None
+                else sorted({name.lower() for name in body.important_services}),
+            ),
         )
         data = db.settings(conn)
         db.audit(
@@ -126,7 +136,14 @@ def status(user: Admin):
     with psycopg.connect(db.PG) as conn:
         pg = conn.execute("SELECT pg_database_size(current_database())").fetchone()[0]
         stamp = conn.execute("SELECT max(stamp) FROM snapshots").fetchone()[0]
+    pending = db.bus.xrange(db.STREAM, count=1)
     result = {
+        "writer": bool(db.bus.exists("writer:alive")),
+        "writer_error": db.bus.get("writer:error"),
+        "rejected": db.bus.xlen("writer:rejected"),
+        "queue_age": max(0, int(time.time() - int(pending[0][0].split("-")[0]) / 1000))
+        if pending
+        else 0,
         "pg_bytes": pg,
         "pg_ms": round((time.monotonic() - start) * 1000, 1),
         "stamp": stamp,
