@@ -14,12 +14,13 @@ from sklearn.metrics import adjusted_rand_score, silhouette_score
 class Encoder:
     def __init__(self):
         import onnxruntime as ort
-        from tokenizers import Tokenizer
+        from tokenizers import Padding, Tokenizer, Truncation
 
         directory = Path(__file__).resolve().parents[1] / "model"
-        self.tokenizer = Tokenizer.from_file(str(directory / "tokenizer.json"))
-        self.tokenizer.enable_truncation(max_length=128)
-        self.tokenizer.enable_padding(pad_id=1, pad_token="<pad>")
+        tokenizer = Tokenizer.from_file(str(directory / "tokenizer.json"))
+        tokenizer.truncation = Truncation(max_length=128)
+        tokenizer.padding = Padding(pad_id=1, pad_token="<pad>")
+        self.tokenizer = tokenizer.compile()
         options = ort.SessionOptions()
         options.intra_op_num_threads = 4
         self.model = ort.InferenceSession(
