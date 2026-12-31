@@ -75,11 +75,25 @@ services:
   writer:
     <<: *app
     command: python -m app.writer
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://backend:8000/ready/ingest', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 45s
+      start_interval: 3s
+      retries: 5
     depends_on:
       backend: {condition: service_healthy}
   worker:
     <<: *app
     command: python -m app.worker
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://backend:8000/ready/analysis', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 45s
+      start_interval: 3s
+      retries: 5
     depends_on:
       backend: {condition: service_healthy}
   generator:

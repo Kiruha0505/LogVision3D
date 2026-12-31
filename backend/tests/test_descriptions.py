@@ -5,6 +5,14 @@ from app.analysis import describe
 @pytest.mark.parametrize(
     "line, expected",
     [
+        ("No space left on device", "Недостаточно места на диске"),
+        ("Недостаточно места на диске", "Недостаточно места на диске"),
+        ("Could not resolve host", "Ошибка DNS"),
+        ("Ошибка разрешения имени сервиса", "Ошибка DNS"),
+        ("Certificate has expired", "Истёк срок сертификата"),
+        ("Сертификат просрочен", "Истёк срок сертификата"),
+        ("Deadlock detected", "Взаимная блокировка транзакций"),
+        ("Обнаружена взаимная блокировка", "Взаимная блокировка транзакций"),
         ("Database pool exhausted", "Исчерпан пул соединений"),
         ("Connection refused by upstream", "Отказ в подключении"),
         ("Сервис не ответил вовремя", "Тайм-аут сервиса"),
@@ -27,3 +35,9 @@ def test_unknown_and_mixed():
     assert result["explanation"]["method"] == "keywords"
     assert "shard" not in result["title"].lower()
     assert describe(["???"])["title"] == "Неопознанная группа"
+
+
+def test_dns_failures_need_explicit_symptoms():
+    assert describe(["DNS name resolution failed", "Сервер DNS не нашёл узел"])["title"] == "Ошибка DNS"
+    for status in ("DNS server started", "memory usage stable"):
+        assert describe([status])["explanation"]["method"] == "keywords"

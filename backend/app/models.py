@@ -13,12 +13,19 @@ Mode = Literal["semantic", "projected"]
 
 
 PRIVATE_FIELD = re.compile(
-    r"password|passwd|secret|token|authorization|cookie|api.?key|session.?id|private.?key|signature",
+    r"password|passwd|secret|token|authorization|cookie|api.?key|session.?id|private.?key|signature|passphrase|credential|x.?auth|client.?key|pwd",
     re.I,
 )
 
 
 def scrub(value):
+    # Remove complete and truncated PEM private keys before handling fields.
+    value = re.sub(
+        r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----.*?(?:-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|\Z)",
+        "[hidden]",
+        value,
+        flags=re.DOTALL,
+    )
     # Hide the entire request cookie header, including any secondary cookies.
     value = re.sub(r"(?im)(\b(?:set-)?cookie\s*:\s*)[^\r\n]+", r"\1[hidden]", value)
     value = re.sub(
@@ -27,12 +34,16 @@ def scrub(value):
         value,
     )
     value = re.sub(
-        r"""(?i)(["']?(?:authorization|password|passwd|secret|access_token|token|api[_-]?key|cookie|session[_-]?id|private[_-]?key|signature)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|(?:basic |bearer )?[^\s,;]+)""",
+        r"""(?i)(["']?(?:authorization|password|passwd|passphrase|credential[s]?|pwd|secret|access_token|token|client[_-]?key|x[_-]?auth|api[_-]?key|cookie|session[_-]?id|private[_-]?key|signature)["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*(?:"|\Z)|'(?:\\.|[^'\\])*(?:'|\Z)|(?:(?:basic|bearer)\s+)?[^\s,;]+)""",
         r"\1[hidden]",
         value,
     )
-    value = re.sub(r"[\w.+-]+@[\w.-]+\.\w+", "[email]", value)
+    value = re.sub(r"(?<![\w.+-])[\w.+-]+@[\w.-]+\.\w+", "[email]", value)
 
+    value = re.sub(
+        r"(?i)\bbasic\s+[a-z0-9+/]{8,}={0,2}(?=\s|[,;]|\Z)", "Basic [hidden]", value
+    )
+    value = re.sub(r"\beyJ[\w-]+\.[\w-]+\.[\w-]+", "[hidden]", value)
     value = re.sub(r"(?i)\bbearer\s+[^\s,;]+", "Bearer [hidden]", value)
     value = re.sub(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", "[ip]", value)
     return value

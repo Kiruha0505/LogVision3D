@@ -259,8 +259,8 @@ _views = CurrentViews()
 
 
 def current_clusters(mode, minutes, service, level):
-    def build(error):
-        data = require_snapshot(None)
+    def build(generation, error):
+        data = _views.current(generation, lambda: require_snapshot(None))
         result = summarize(data, mode, minutes, service, level)
         raw = JSONResponse({**result, "error": error, "refresh": db.REFRESH}).body
         return str(data["stamp"]), raw
