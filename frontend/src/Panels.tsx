@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef, useId } from "react";
 import {
   ArrowRight,
   ChevronRight,
@@ -64,10 +64,13 @@ export function Spark({
 }
 
 export function List({
+  order, sort,
   items,
   pick,
   anomalies,
 }: {
+  order: string;
+  sort: (order:string)=>void;
   items: Cluster[];
   pick: (id: string) => void;
   anomalies: Cluster | null;
@@ -78,14 +81,17 @@ export function List({
         <h2>
           Кластеры <em>{items.length}</em>
         </h2>
-        <small>По приоритету ↓</small>
+        <select className="sort-order" aria-label="Порядок кластеров" value={order} onChange={e=>sort(e.target.value)}>
+          <option value="priority">По приоритету</option>
+          <option value="count">По числу событий</option>
+          <option value="last">Сначала свежие</option>
+        </select>
       </div>
       <div className="incidents">
         {items.map((c) => (
           <button key={c.id} onClick={() => pick(c.id)} className="incident">
             <div
-              className="badge"
-              style={{ color: tint(c), background: tint(c) + "15" }}
+              className={"badge p"+c.priority}
             >
               P{c.priority}
             </div>
@@ -98,7 +104,9 @@ export function List({
                   : ""}
               </small>
             </div>
-            <Spark values={c.trend} color={tint(c)} />
+            <span className="list-info">Балл {c.score} / 100</span>
+            <span className="list-info">Последнее · {clock(c.last)}</span>
+            <Spark values={c.trend} color={["","#c12f49","#b95312","#937007","#117c95"][c.priority]} />
             <b>{num(c.count)}</b>
             <ChevronRight size={14} />
           </button>
@@ -147,11 +155,13 @@ function Examples({id, params}: {id:string; params:string}) {
 
 export function Details({
   c,
+  extra,
   params,
   back,
   open,
 }: {
   c: Cluster;
+  extra?: React.ReactNode;
   params: string;
   back: () => void;
   open: () => void;
@@ -176,6 +186,7 @@ export function Details({
           <b>{num(c.count)} событий</b>
         </div>
         <h2>{c.title}</h2>
+        {extra}
         <div className="chips">
           {Object.entries(c.services).map(([s, n]) => (
             <span key={s}>
@@ -197,6 +208,11 @@ export function Details({
         </div>
         <Examples key={c.id} id={c.id} params={params}/>
         <h3>Что проверить</h3>
+        {c.explanation && <small className="hint-source">
+          {c.explanation.method === "rule"
+            ? "Правило совпало с " + c.explanation.matched + " из " + c.explanation.templates + " шаблонов группы в часовом снимке."
+            : "Тема по ключевым словам. Для этой группы доступна общая рекомендация."}
+        </small>}
         <p>{c.hint}</p>
         {c.rate_comparison && <p className="rate-note">
           За последние {c.rate_comparison.seconds} с зарегистрировано {num(c.rate_comparison.recent)} событий.
@@ -251,6 +267,19 @@ export function Logs({
     [chosen, setChosen] = useState<Row>();
   const [error, setError] = useState(false);
   const limit = compact ? 5 : 30;
+  const search = useRef<HTMLInputElement>(null);
+  useEffect(()=>{
+    function focusSearch(event:KeyboardEvent) {
+      if(event.key!=="/" || event.ctrlKey || event.metaKey || event.altKey
+        || document.querySelector("dialog[open]") || !search.current?.getClientRects().length
+        || (event.target instanceof HTMLElement &&
+          (event.target.isContentEditable || event.target.matches("input,textarea,select")))) return;
+      event.preventDefault();
+      search.current.focus();
+    }
+    window.addEventListener("keydown",focusSearch);
+    return ()=>window.removeEventListener("keydown",focusSearch);
+  },[]);
   useEffect(() => {
     setPage(0);
   }, [query, active, compact]);
@@ -296,15 +325,19 @@ export function Logs({
               : "Журнал событий"}
         </h2>
         <div className="tools">
-          <label className="search">
+          <div className="search">
             <Search size={16} />
             <input
+              ref={search} maxLength={200} aria-keyshortcuts="/"
+              onKeyDown={e=>{if(e.key==="Escape")setQuery("")}}
               aria-label="Поиск по логам"
               placeholder="Поиск по логам"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-          </label>
+            {query ? <button aria-label="Очистить поиск" onClick={()=>{setQuery("");search.current?.focus()}}><X/></button> :
+              <kbd aria-hidden="true">/</kbd>}
+          </div>
           {compact && (
             <button onClick={expand}>
               Все события <ArrowRight />
@@ -337,12 +370,12 @@ export function Logs({
       </div>
       {!compact && (
         <div className="pages">
-          <button disabled={page === 0} onClick={() => setPage(page - 1)}>
+          <button aria-label="Предыдущая страница" disabled={page === 0} onClick={() => setPage(page - 1)}>
             <ChevronLeft />
           </button>
           {page + 1}
           <button
-            disabled={rows.length <= limit}
+            aria-label="Следующая страница" disabled={rows.length <= limit}
             onClick={() => setPage(page + 1)}
           >
             <ChevronRight />
@@ -394,26 +427,42 @@ export function EventCard({
   const [chosen,setChosen] = useState(initial);
   const [chain,setChain] = useState<Row[]>([]);
   const [failed,setFailed] = useState(false);
+  const [cursor,seek] = useState("");
+  const [loading,busy] = useState(false);
+  const [more,setMore] = useState(false);
+  const [attempt,retry] = useState(0);
   const traceId=initial.metadata.trace_id;
   useEffect(()=>{
     if(!traceId)return;
     let active=true;
-    api<Row[]>("/traces?trace_id="+encodeURIComponent(traceId))
-      .then(data=>{if(active)setChain(data)})
-      .catch(()=>{if(active)setFailed(true)});
+    busy(true);
+    setFailed(false);
+    api<Row[]>("/traces?trace_id="+encodeURIComponent(traceId)+cursor)
+      .then(data=>{
+        if(!active)return;
+        setMore(data.length>200);
+        setChain(old=>cursor ? old.concat(data.slice(0,200)) : data.slice(0,200));
+      })
+      .catch(()=>{if(active)setFailed(true)})
+      .finally(()=>{if(active)busy(false)});
     return ()=>{active=false};
-  },[traceId]);
+  },[traceId,cursor,attempt]);
   return (
     <Modal close={close} title="Подробности события">
-      {failed&&<p>Ошибка загрузки трассировки</p>}
+      {failed&&<p>Ошибка загрузки трассировки <button onClick={()=>retry(n=>n+1)}>Повторить</button></p>}
       {chain.length>1&&<section className="chain">
-        <h3>События одного запроса {chain.length>200&&"· первые 200"}</h3>
-        {chain.slice(0,200).map(row=><button key={row.id} aria-pressed={row.id===chosen.id} onClick={()=>setChosen(row)}>
+        <h3>События одного запроса · {chain.length}{more&&"+"}</h3>
+        {chain.map(row=><button key={row.id} aria-pressed={row.id===chosen.id} onClick={()=>setChosen(row)}>
           <small>+{num(row.ts-chain[0].ts)} мс</small>
           <strong>{row.service}</strong>
           <span>{row.message.split(" | request_id=")[0]}</span>
         </button>)}
       </section>}
+      {loading&&<p role="status">Загрузка событий…</p>}
+      {more&&!loading&&!failed&&<button className="control" onClick={()=>{
+        const last=chain[chain.length-1];
+        seek("&after_ts="+last.ts+"&after_id="+encodeURIComponent(last.id));
+      }}>Показать следующие события</button>}
       <div className="tools">
         <span className={chosen.level}>{chosen.level}</span>
         <b>{chosen.service}</b>
@@ -444,30 +493,29 @@ function Modal({
   children: React.ReactNode;
   close: () => void;
 }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [close]);
+    const node = ref.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
   return (
-    <div className="overlay" onClick={close}>
+    <dialog ref={ref} className="overlay" aria-labelledby={titleId}
+      onCancel={e => { e.preventDefault(); close(); }} onClick={close}>
       <section
         className="card modal"
-        role="dialog"
-        aria-modal
         onClick={(e) => e.stopPropagation()}
       >
         <div className="section-title">
-          <h2>{title}</h2>
+          <h2 id={titleId}>{title}</h2>
           <button aria-label="Закрыть" onClick={close}>
             <X />
           </button>
         </div>
         <div className="body">{children}</div>
       </section>
-    </div>
+    </dialog>
   );
 }
 

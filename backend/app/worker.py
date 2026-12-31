@@ -1,9 +1,8 @@
 """Один потребитель Redis Streams. Подтверждение после записи пачки в ClickHouse."""
 
 import hashlib
-import json
+from pathlib import Path
 import time
-import traceback
 from collections import Counter
 
 import numpy as np
@@ -12,9 +11,33 @@ from . import storage as db
 from .analysis import Encoder, compare, describe
 
 
+def select_templates(data, limit=1500):
+    """Prioritize critical templates, keeping deterministic tie breaks."""
+    totals, critical = Counter(), Counter()
+    for row in data:
+        totals[row["key"]] += int(row["n"])
+        if row["level"] == "CRITICAL":
+            critical[row["key"]] += int(row["n"])
+    top = set(sorted(totals, key=lambda k: (-critical[k], -totals[k], k))[:limit])
+    excluded = Counter()
+    for row in data:
+        if row["key"] not in top:
+            excluded[(row["service"], row["level"], int(row["bucket"]))] += int(
+                row["n"]
+            )
+    return top, [[*k, n] for k, n in excluded.items()]
+
+
 class Analyzer:
     def __init__(self):
         self.encoder = Encoder()
+        # Namespace the embedding cache without modifying existing log keys.
+        model = Path(__file__).resolve().parents[1] / "model"
+        digest = hashlib.sha256(b"normalizer-v1:mean-pooling-128:")
+        for name in ("model_quint8_avx2.onnx", "tokenizer.json"):
+            with (model / name).open("rb") as f:
+                digest.update(hashlib.file_digest(f, "sha256").digest())
+        self.prefix = digest.hexdigest()[:20] + ":"
         self.vectors = {}
         self.last = None
         self.groups = {}
@@ -27,17 +50,25 @@ class Analyzer:
         start = time.perf_counter()
         if not self.vectors and keys:
             saved = db.query(
-                "SELECT key, vector FROM embeddings FINAL LIMIT 5000 FORMAT JSONEachRow"
+                "SELECT key, vector FROM embeddings FINAL WHERE startsWith(key,{prefix:String}) LIMIT 5000 FORMAT JSONEachRow",
+                {"prefix": self.prefix},
             )
-            self.vectors.update({r["key"]: r["vector"] for r in saved})
+            self.vectors.update(
+                {r["key"].removeprefix(self.prefix): r["vector"] for r in saved}
+            )
         new = [k for k in keys if k not in self.vectors]
         if new:
             vectors = self.encoder.encode([templates[k] for k in new])
-            data = [{"key": k, "vector": v.tolist()} for k, v in zip(new, vectors)]
+            data = [
+                {"key": self.prefix + k, "vector": v.tolist()}
+                for k, v in zip(new, vectors)
+            ]
             db.query(
                 "INSERT INTO embeddings (key,vector) FORMAT JSONEachRow", rows=data
             )
-            self.vectors.update({r["key"]: r["vector"] for r in data})
+            self.vectors.update(
+                {r["key"].removeprefix(self.prefix): r["vector"] for r in data}
+            )
         self.vectors = {k: self.vectors[k] for k in keys}
         samples = np.asarray(list(self.vectors.values()), dtype=np.float32).reshape(
             -1, 384
@@ -95,6 +126,7 @@ class Analyzer:
             metrics,
             total_ms=round((time.perf_counter() - start) * 1000),
             encoded=len(new),
+            model_version=self.prefix[:-1],
             config=config,
         )
         return groups, self.metrics
@@ -109,12 +141,10 @@ class Analyzer:
                     AND level != 'INFO' GROUP BY key, service, level, bucket FORMAT JSONEachRow""",
             {"start": stamp - 3600000, "end": stamp},
         )
-        totals = Counter()
-        for row in data:
-            totals[row["key"]] += int(row["n"])
-        top = set(sorted(totals, key=lambda k: (-totals[k], k))[:1500])
+        top, excluded = select_templates(data)
         config = db.settings()
         days = config.pop("days")
+        important = config.pop("important_services")
         groups, metrics = self.analyze(
             {r["key"]: r["sample"] for r in data if r["key"] in top}, config
         )
@@ -137,7 +167,10 @@ class Analyzer:
                 "groups": groups,
                 "buckets": buckets,
                 "metrics": metrics,
-                "omitted": sum(n for k, n in totals.items() if k not in top),
+                "omitted": sum(r[-1] for r in excluded),
+                "excluded": excluded,
+                "important_services": important,
+                "scoring_version": 2,
             },
             days,
         )
@@ -145,31 +178,16 @@ class Analyzer:
 
 def run():
     analyzer = Analyzer()
-    deadline = 0
     while True:
         try:
-            # Читаем от начала очереди, удаляем только обработанные записи.
-            records = db.bus.xrange(db.STREAM, count=20)
-            if records:
-                rows = [r for _, fields in records for r in json.loads(fields["batch"])]
-                db.query(
-                    "INSERT INTO logs (id,ts,service,level,message,metadata,text,key) FORMAT JSONEachRow",
-                    rows=rows,
-                )
-                db.bus.xdel(db.STREAM, *(k for k, _ in records))
-            if time.monotonic() >= deadline:
-                analyzer.refresh()
-                deadline = time.monotonic() + db.REFRESH
-            if not records:
-                time.sleep(0.25)
-            elif len(records) < 20:
-                time.sleep(0.5)
-        except Exception as error:  # noqa: BLE001 — сохраняем задание и повторяем цикл после сбоя модели
-            traceback.print_exc()
+            analyzer.refresh()
+            time.sleep(db.REFRESH)
+        except Exception as error:
+            print("Analysis failed:", type(error).__name__, flush=True)
             try:
                 db.bus.set("error", type(error).__name__)
             except db.redis.RedisError:
-                traceback.print_exc()
+                print("Cannot update analysis status", flush=True)
             time.sleep(5)
 
 

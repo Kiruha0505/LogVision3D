@@ -1,3 +1,4 @@
+import Sources from "./Sources";
 import { useEffect, useState } from "react";
 import {
   RefreshCw,
@@ -22,6 +23,10 @@ type Status = {
   redis_ms: number;
   ch_ms: number;
   rows: number;
+  writer: boolean;
+  writer_error?: string;
+  queue_age: number;
+  rejected: number;
   worker: boolean;
   generator: boolean;
   error?: string;
@@ -29,6 +34,7 @@ type Status = {
   stamp?: number;
 };
 type Options = {
+  important_services: string[];
   cluster_size: number;
   similarity: number;
   perplexity: number;
@@ -159,7 +165,10 @@ function Health({
                   : "Нет сигнала",
                 demo?.scenarios[demo.mode] ?? "—",
               ],
-              ["Очередь Redis", true, num(s.queue), "Пачек ждут обработки"],
+              ["Запись в БД", s.writer && !s.writer_error,
+              s.writer_error || (s.writer ? "Работает" : "Нет сигнала"),
+              "Отклонено пакетов в буфере · " + s.rejected],
+            ["Очередь Redis", s.queue < 128, num(s.queue), "Ожидание старейшего пакета · " + s.queue_age + " с"],
             ] as const
           ).filter(([name]) => !demo?.live || name !== "Генератор").map(([name, ok, value, sub]) => (
             <article key={name} className="card">
@@ -318,6 +327,8 @@ function Settings() {
       onSubmit={async (e) => {
         e.preventDefault();
         const raw = new FormData(e.currentTarget);
+        const important = String(raw.get("important") ?? "").trim().split(/[,\s]+/).filter(Boolean);
+        raw.delete("important");
         const values = Object.fromEntries(
           [...raw].map(([k, v]) => [k, Number(v)]),
         );
@@ -337,6 +348,7 @@ function Settings() {
           set(
             await admin<Options>("settings", {
               ...values,
+              important_services: important,
               confirm_shorter: shorter,
             }),
           );
@@ -408,6 +420,10 @@ function Settings() {
           />
         </label>
       ))}
+      <label className="admin-option">
+        <span>Важные сервисы<small>Через запятую. У группы с таким сервисом вес до 8 баллов вместо 4. Пустое поле уравнивает все сервисы.</small></span>
+        <input style={{width:"min(340px,100%)"}} name="important" defaultValue={initial.important_services.join(", ")} aria-label="Важные сервисы" />
+      </label>
       <div className="ar-line">
         <button className="control db-primary" disabled={busy}>
           Сохранить настройки
@@ -492,7 +508,7 @@ export default function Admin({
     <div className="activity-report admin">
       <div className="ar-line">
         <div className="ar-tabs">
-          {["Система", "Пользователи", "ML и хранение", "Журнал действий"].map(
+          {["Система", "Пользователи", "ML и хранение", "Журнал действий", ...(demo?.live ? ["Источники"] : [])].map(
             (t, i) => (
               <button key={t} aria-pressed={tab === i} onClick={() => go(i)}>
                 {t}
@@ -510,6 +526,8 @@ export default function Admin({
         <Users self={account.id} live={!!demo?.live} />
       ) : tab === 2 ? (
         <Settings />
+      ) : tab === 4 && demo?.live ? (
+        <Sources />
       ) : (
         <Audit />
       )}

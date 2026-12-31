@@ -10,7 +10,9 @@ from fastapi.testclient import TestClient
 def test_ingestion(monkeypatch):
     monkeypatch.setattr(main.ingress, "LIVE", False)
     entries = []
-    monkeypatch.setitem(main.app.dependency_overrides, main.ingestion_access, lambda: None)
+    monkeypatch.setitem(
+        main.app.dependency_overrides, main.ingestion_access, lambda: None
+    )
     monkeypatch.setattr(main.db.bus, "xadd", lambda key, data: entries.append(data))
     monkeypatch.setattr(main.db.bus, "set", lambda *a: None)
     client = TestClient(main.app)
@@ -26,7 +28,9 @@ def test_ingestion(monkeypatch):
     assert all(
         x not in str(entries) for x in ["me@domain.com", "secret123", "confidential"]
     )
-    assert client.post("/api/v1/demo", json={"mode": "bad", "rate": 70}).status_code == 403
+    assert (
+        client.post("/api/v1/demo", json={"mode": "bad", "rate": 70}).status_code == 403
+    )
 
 
 def test_templates():
@@ -79,3 +83,48 @@ def test_real_model():
     assert scores["semantic"]["ari"] > 0.8
     assert groups["semantic"][0] == groups["semantic"][1] != groups["semantic"][9]
     assert classify(x[:2]).tolist() == [-1, -1]
+
+
+def test_filter_before_queue(monkeypatch):
+    monkeypatch.setenv("INGEST_METADATA_FIELDS", "trace_id, session_id, note")
+    raw = Log(
+        service="demo",
+        level="WARN",
+        message="db postgresql://alice:privatepass@db.local/data?signature=privatesig",
+        metadata={
+            "trace_id": "abc",
+            "session_id": "privatesession",
+            "customer": "privatecustomer",
+            "note": "Cookie: a=privatea; b=privateb",
+        },
+    )
+    row = raw.normalized()
+    assert "private" not in str(row) and "customer" not in row["metadata"]
+    assert "abc" in row["metadata"] and "db.local" in row["message"]
+    monkeypatch.setenv("INGEST_METADATA_FIELDS", "")
+    assert raw.normalized()["metadata"] == "{}"
+
+
+def test_current_view_invalidates(monkeypatch):
+    state = ["100", None]
+    calls = []
+    monkeypatch.setattr(main, "_views", main.CurrentViews())
+    monkeypatch.setattr(main.db.bus, "mget", lambda *args: state)
+    monkeypatch.setattr(
+        main, "require_snapshot", lambda stamp: {"stamp": int(state[0])}
+    )
+
+    def build(data, mode, minutes, service, level):
+        calls.append(minutes)
+        return data
+
+    monkeypatch.setattr(main, "summarize", build)
+    for _ in range(2):
+        main.current_clusters("semantic", 15, "", "")
+    assert calls == [15]
+    state[0] = "101"
+    assert b"101" in main.current_clusters("semantic", 15, "", "").body
+    state[1] = "offline"
+    assert b"offline" in main.current_clusters("semantic", 15, "", "").body
+    main.current_clusters("semantic", 5, "", "")
+    assert calls == [15, 15, 15, 5]

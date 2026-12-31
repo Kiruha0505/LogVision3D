@@ -1,4 +1,6 @@
 import asyncio
+import hashlib
+import re
 import json
 import secrets
 import time
@@ -17,15 +19,16 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
-from . import access, accounts, ingress
+from . import access, accounts, incidents, ingress, sources
 from . import storage as db
 from .admin import router as admin_router
 from .dashboards import router as dashboards
 from .generator import SCENARIOS
 from .models import Demo, Log, Mode
 from .summary import summarize
+from .views import CurrentViews
 
 
 @asynccontextmanager
@@ -37,6 +40,15 @@ async def lifespan(app):
 
 
 app = FastAPI(title="LogVision 3D", version="1.0", lifespan=lifespan)
+
+
+@app.exception_handler(db.ReadPressure)
+async def read_pressure(request, exc):
+    return JSONResponse(
+        {"detail": "Хранилище временно перегружено. Повторите запрос позже."},
+        status_code=503,
+        headers={"Retry-After": "2"},
+    )
 
 
 @app.exception_handler(RequestValidationError)
@@ -53,8 +65,10 @@ public = APIRouter(prefix="/api/v1")
 public.include_router(accounts.router)
 if ingress.LIVE:
     public.include_router(access.router)
+    public.include_router(sources.router)
 api = APIRouter(prefix="/api/v1", dependencies=[Depends(accounts.current)])
 api.include_router(dashboards)
+api.include_router(incidents.router)
 api.include_router(admin_router)
 
 
@@ -65,6 +79,27 @@ def health():
         "queue": db.bus.xlen(db.STREAM),
         "error": db.bus.get("error"),
     }
+
+
+@app.get("/ready/{stage}")
+def readiness(stage: str):
+    if stage not in ("ingest", "analysis"):
+        raise HTTPException(404)
+    try:
+        if stage == "ingest":
+            ready = bool(
+                db.bus.exists("writer:alive")
+                and not db.bus.get("writer:error")
+                and db.bus.xlen(db.STREAM) < 128
+            )
+        else:
+            stamp = int(db.bus.get("analysis:stamp") or 0)
+            ready = not db.bus.get("error") and 0 <= time.time() * 1000 - stamp < max(
+                45000, db.REFRESH * 3000
+            )
+    except db.redis.RedisError:
+        ready = False
+    return JSONResponse({"ready": ready}, status_code=200 if ready else 503)
 
 
 def ingestion_access(request: Request):
@@ -79,31 +114,74 @@ def ingestion_access(request: Request):
     accounts.writer(request, accounts.current(request))
 
 
-@public.post("/logs", status_code=202, dependencies=[Depends(ingestion_access)])
-def ingest(logs: Log | list[Log]):
+@public.post("/logs", status_code=202)
+def ingest(logs: Log | list[Log], request: Request, source=Depends(ingestion_access)):
     records = logs if isinstance(logs, list) else [logs]
     if not 1 <= len(records) <= 1000:
         raise HTTPException(422, "Пачка от 1 до 1000 событий")
     rows = [r.normalized() for r in records]
-    return enqueue(rows)
+    key = request.headers.get("idempotency-key")
+    payload = None
+    if key and ingress.LIVE:
+        payload = json.dumps(
+            [r.model_dump(mode="json", exclude_unset=True) for r in records],
+            sort_keys=True,
+        ).encode()
+    return enqueue(rows, source, key, payload)
 
 
-def enqueue(rows):
+def enqueue(rows, source=None, key=None, payload=None):
     batch = json.dumps(rows, ensure_ascii=False).encode()
     if ingress.LIVE:
+        uid, allowed = source or ("shared", None)
+        if allowed is not None and any(r["service"] not in allowed for r in rows):
+            raise HTTPException(403, "Источник не имеет доступа к этому сервису")
+        if key is not None and not re.fullmatch(r"[a-zA-Z0-9_.:-]{1,128}", key):
+            raise HTTPException(422, "Недопустимый Idempotency-Key")
         if len(batch) > 4 * 1024 * 1024:
             raise HTTPException(413, "Split batch")
         # Check and append in one Redis operation, even under concurrent POSTs.
-        added = db.bus.eval(
-            """if redis.call('XLEN',KEYS[1]) >= 128 then return 0 end
-               redis.call('XADD',KEYS[1],'*','batch',ARGV[1])
-               return 1""",
-            1,
-            db.STREAM,
-            batch,
-        )
+        if key:
+            # One operation for both admission and receipt. Keep the original IDs.
+            receipt = "ingest:" + uid + ":" + hashlib.sha256(key.encode()).hexdigest()
+            fingerprint = hashlib.sha256(payload).hexdigest()
+            result = json.dumps({"accepted": len(rows), "ids": [r["id"] for r in rows]})
+            added = db.bus.eval(
+                """local old=redis.call('GET',KEYS[2])
+                   if old then
+                     if string.sub(old,1,64) ~= ARGV[1] then return -1 end
+                     return string.sub(old,65)
+                   end
+                   if redis.call('XLEN',KEYS[1]) >= 128 then return 0 end
+                   redis.call('XADD',KEYS[1],'*','batch',ARGV[3])
+                   redis.call('SET',KEYS[2],ARGV[1]..ARGV[2],'EX',300)
+                   return 1""",
+                2,
+                db.STREAM,
+                receipt,
+                fingerprint,
+                result,
+                batch,
+            )
+            if added == -1:
+                raise HTTPException(
+                    409, "Idempotency-Key уже использован для другого пакета"
+                )
+            if isinstance(added, (str, bytes)):
+                return json.loads(added)
+        else:
+            added = db.bus.eval(
+                """if redis.call('XLEN',KEYS[1]) >= 128 then return 0 end
+                   redis.call('XADD',KEYS[1],'*','batch',ARGV[1])
+                   return 1""",
+                1,
+                db.STREAM,
+                batch,
+            )
         if not added:
             raise HTTPException(503, "Queue full", headers={"Retry-After": "5"})
+        if allowed is not None:
+            db.bus.set("source:last:" + uid, str(int(time.time() * 1000)))
     else:
         db.bus.xadd(db.STREAM, {"batch": batch.decode()})
     db.bus.set("last_ingest", str(int(time.time() * 1000)))
@@ -175,6 +253,26 @@ def require_snapshot(stamp):
     return data
 
 
+# Authorization runs before the endpoint. Cache only shared, current views.
+# Independent stripes keep slow filters from blocking all other requests.
+_views = CurrentViews()
+
+
+def current_clusters(mode, minutes, service, level):
+    def build(generation, error):
+        data = _views.current(generation, lambda: require_snapshot(None))
+        result = summarize(data, mode, minutes, service, level)
+        raw = JSONResponse({**result, "error": error, "refresh": db.REFRESH}).body
+        return str(data["stamp"]), raw
+
+    body = _views.read(
+        (mode, minutes, service, level),
+        lambda: db.bus.mget("analysis:stamp", "error"),
+        build,
+    )
+    return Response(body, media_type="application/json")
+
+
 @api.get("/clusters")
 def clusters(
     mode: Mode = "semantic",
@@ -183,6 +281,8 @@ def clusters(
     level: str = "",
     stamp: int | None = None,
 ):
+    if stamp is None and len(service) <= 60 and len(level) <= 8:
+        return current_clusters(mode, minutes, service, level)
     data = require_snapshot(stamp)
     result = summarize(data, mode, minutes, service, level)
     return dict(**result, error=db.bus.get("error"), refresh=db.REFRESH)
@@ -225,10 +325,21 @@ def read_logs(where, params, limit, offset, *, oldest=False, prefilter=False):
 
 
 @api.get("/traces")
-def trace(trace_id: str = Query(min_length=1, max_length=256)):
+def trace(
+    trace_id: str = Query(min_length=1, max_length=256),
+    after_ts: int | None = Query(None, ge=0, le=253402300799999),
+    after_id: str | None = Query(None, min_length=1, max_length=64),
+):
+    if (after_ts is None) != (after_id is None):
+        raise HTTPException(422, "Incomplete cursor")
+    suffix = ""
+    params = {"trace": trace_id}
+    if after_id:
+        suffix = " AND (ts,id) > ({at:UInt64},{last:String})"
+        params.update(at=after_ts, last=after_id)
     return read_logs(
-        "JSONExtractString(metadata,'trace_id')={trace:String}",
-        {"trace": trace_id},
+        "JSONExtractString(metadata,'trace_id')={trace:String}" + suffix,
+        params,
         201,
         0,
         oldest=True,

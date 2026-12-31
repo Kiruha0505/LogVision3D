@@ -1,0 +1,6 @@
+.case-list {display:grid; gap:14px; margin:18px 0}
+.case-list article {padding:18px; overflow-wrap:anywhere; min-width:0}
+.case-list .tools {display:flex; gap:10px; align-items:center; flex-wrap:wrap}
+.case-list h3,.case-list p {margin:10px 0}
+.case-list textarea {width:100%; min-height:84px; border:1px solid #87969a; border-radius:6px; padding:10px; font:inherit; margin-bottom:12px}
+.case-note {white-space:pre-wrap}

@@ -26,6 +26,7 @@ with os.fdopen(os.open(env, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") a
     for k in ["PG_PASSWORD", "REDIS_PASSWORD", "CH_PASSWORD", "INGEST_TOKEN"]:
         print(k + "=" + secrets.token_hex(32), file=f)
     if args.mode == "live":
+        print("INGEST_METADATA_FIELDS=trace_id", file=f)
         folder.mkdir(mode=0o700, exist_ok=True)
         code = secrets.token_urlsafe(32)
         with os.fdopen(

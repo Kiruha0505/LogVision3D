@@ -13,7 +13,7 @@
 }
 body {
   margin: 0;
-  min-width: 330px;
+  min-width: 0;
 }
 button,
 input,
@@ -609,7 +609,7 @@ option {
 }
 .chips span,
 .levels span,
-.log-row span:nth-child(2),
+button.log-row span:nth-child(2),
 .body .tools span {
   font:
     11px "JetBrains Mono",

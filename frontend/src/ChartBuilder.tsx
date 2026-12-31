@@ -151,9 +151,11 @@ export function ChartPlot({
 }
 export default function ChartBuilder({
   stamp,
+  profileAllowed = false,
   panel,
 }: {
   stamp: number;
+  profileAllowed?: boolean;
   panel?: {
     config: Config;
     title: string;
@@ -211,7 +213,40 @@ export default function ChartBuilder({
     change(next);
     rename(title);
   }
-  function persist(list: Saved[], message: string) {
+  const [revision, version] = useState<number | null>(null);
+  const [pending, busy] = useState(false);
+  const path = "/dashboards/templates/me";
+  async function profile() {
+    busy(true);
+    try {
+      const library = await api<{revision:number; items:Saved[]}>(path);
+      version(library.revision);
+      save(library.items);
+      notify("");
+    } catch {
+      notify("Не удалось загрузить шаблоны профиля");
+    } finally {
+      busy(false);
+    }
+  }
+  async function persist(list: Saved[], message: string) {
+    if (revision !== null) {
+      if (list.length > 30) return notify("В профиле можно хранить до 30 шаблонов");
+      busy(true);
+      try {
+        const library = await api<{revision:number; items:Saved[]}>(path, {revision, items:list});
+        version(library.revision);
+        save(library.items);
+        notify(message);
+      } catch (error) {
+        notify(String(error).endsWith("409")
+          ? "Шаблоны изменились в другой вкладке. Обновите список перед сохранением."
+          : "Не удалось сохранить шаблоны профиля");
+      } finally {
+        busy(false);
+      }
+      return;
+    }
     try {
       localStorage.setItem(templateKey(), JSON.stringify(list));
       save(list);
@@ -268,7 +303,20 @@ export default function ChartBuilder({
         </div>
       )}
       <div className="ar-line">
-        <select
+        {profileAllowed && <>
+          <select aria-label="Хранилище шаблонов" disabled={pending}
+            value={revision === null ? "local" : "profile"}
+            onChange={e=>{
+              if(e.target.value==="profile") void profile();
+              else {version(null); save(load()); notify("");}
+            }}>
+            <option value="local">В браузере</option>
+            <option value="profile">В профиле</option>
+          </select>
+          {revision !== null && <button className="control" disabled={pending}
+            onClick={profile}>Обновить список</button>}
+        </>}
+        <select disabled={pending}
           aria-label="Шаблоны графиков"
           value=""
           onChange={(e) => {
@@ -582,7 +630,7 @@ export default function ChartBuilder({
             />
             <button
               className="control"
-              disabled={!name.trim()}
+              disabled={pending || !name.trim()}
               onClick={() =>
                 persist(
                   [
@@ -597,7 +645,7 @@ export default function ChartBuilder({
               {match ? "Обновить шаблон" : "Сохранить шаблон"}
             </button>
             {match && (
-              <button
+              <button disabled={pending}
                 onClick={() => {
                   persist(
                     saved.filter((s) => s.name !== name.trim()),
@@ -611,7 +659,7 @@ export default function ChartBuilder({
               </button>
             )}
             <small role="status">
-              {note || "Настройки сохраняются только в этом браузере."}
+              {pending ? "Синхронизация…" : note || (revision === null ? "Настройки сохраняются только в этом браузере." : "В профиле сохраняются настройки и текст фильтра. Не вводите секреты.")}
             </small>
           </div>
         </div>

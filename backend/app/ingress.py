@@ -9,8 +9,8 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import ValidationError
 
-from . import storage as db
 from .models import Log
+from . import sources
 
 MODE = os.getenv("LOGVISION_MODE", "demo")
 if MODE not in ("demo", "live"):
@@ -26,10 +26,13 @@ LIMIT = 2 * 1024 * 1024
 
 def authorize(request):
     value = request.headers.get("authorization", "")
-    if not TOKEN or not secrets.compare_digest(
+    if TOKEN and os.getenv("ALLOW_SHARED_INGEST", "1") == "1" and secrets.compare_digest(
         value.encode(), ("Bearer " + TOKEN).encode()
     ):
+        return "shared", None
+    if not value.startswith("Bearer "):
         raise HTTPException(401, "Invalid source token")
+    return sources.lookup(value[7:])
 
 
 def attributes(items):
@@ -104,7 +107,8 @@ def convert(payload):
 
 @router.post("/v1/logs")
 async def receive(request: Request):
-    authorize(request)
+    from starlette.concurrency import run_in_threadpool
+    source = await run_in_threadpool(authorize, request)
     if (
         request.headers.get("content-type", "").split(";")[0].strip()
         != "application/json"
@@ -116,7 +120,6 @@ async def receive(request: Request):
         if len(data) + len(chunk) > LIMIT:
             raise HTTPException(413, "Request too large")
         data.extend(chunk)
-    from starlette.concurrency import run_in_threadpool
     from .main import enqueue
 
     try:
@@ -138,5 +141,5 @@ async def receive(request: Request):
         ValidationError,
     ):
         raise HTTPException(400, "Invalid OTLP log batch") from None
-    await run_in_threadpool(enqueue, rows)
+    await run_in_threadpool(enqueue, rows, source, request.headers.get("idempotency-key"), data)
     return {}

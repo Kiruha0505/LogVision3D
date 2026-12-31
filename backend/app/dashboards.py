@@ -38,6 +38,50 @@ class Chart(Schema):
     text: str = Field(max_length=120)
 
 
+class Template(Schema):
+    name: Name
+    config: Chart
+
+
+class Library(Schema):
+    revision: int = Field(ge=0, le=2**53 - 1)
+    items: list[Template] = Field(max_length=30)
+
+
+@router.get("/templates/me")
+def templates(user: Writer):
+    with psycopg.connect(db.PG) as conn:
+        row = conn.execute(
+            "SELECT revision,items FROM chart_templates WHERE owner=%s", (user,)
+        ).fetchone()
+        return (
+            dict(revision=row[0], items=row[1]) if row else dict(revision=0, items=[])
+        )
+
+
+@router.post("/templates/me")
+def save_templates(body: Library, user: Writer):
+    if len(set(t.name for t in body.items)) != len(body.items):
+        raise HTTPException(422, "Duplicate template name")
+    items = body.model_dump()["items"]
+    with psycopg.connect(db.PG) as conn:
+        if body.revision == 0:
+            row = conn.execute(
+                """INSERT INTO chart_templates VALUES (%s,1,%s)
+                   ON CONFLICT DO NOTHING RETURNING revision""",
+                (user, Jsonb(items)),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                """UPDATE chart_templates SET items=%s, revision=revision+1
+                   WHERE owner=%s AND revision=%s RETURNING revision""",
+                (Jsonb(items), user, body.revision),
+            ).fetchone()
+        if not row:
+            raise HTTPException(409, "Refresh templates")
+        return dict(revision=row[0], items=items)
+
+
 class Panel(Schema):
     id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
     title: Name
@@ -212,7 +256,8 @@ def share(uid: UUID, user: User, body: Grant):
         if not board["author"]:
             raise HTTPException(422, "Общий дашборд уже доступен всем")
         target = conn.execute(
-            "SELECT id FROM accounts WHERE username=%s AND NOT pending AND NOT blocked", (body.username.lower(),)
+            "SELECT id FROM accounts WHERE username=%s AND NOT pending AND NOT blocked",
+            (body.username.lower(),),
         ).fetchone()
         if not target:
             raise HTTPException(

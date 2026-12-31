@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, "release/**"]
+    branches: [main, "release/**", "feature/pilot-v2"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -43,9 +43,41 @@ jobs:
           PY
       - name: Run unit and integration tests
         run: docker compose exec -T -e LIVE_URL=http://frontend backend python -m pytest -q -p no:cacheprovider tests
+      - name: Verify Demo navigation, profile charts and team workflow in Chrome
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ui"
+          "$RUNNER_TEMP/ui/bin/python" -m pip install playwright==1.66.1
+          "$RUNNER_TEMP/ui/bin/python" tools/ui_smoke.py --disposable-demo
       - name: Show service status
         if: failure()
         run: docker compose ps -a
       - name: Stop disposable stack
         if: always() && hashFiles('.env') != ''
         run: docker compose down --volumes
+
+  live:
+    name: Fresh Live over HTTPS
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      COMPOSE_PROJECT_NAME: lvqa39158
+      TLS_PORT: "39158"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Configure disposable Live and localhost certificate
+        run: |
+          mkdir -p .local/qa-live
+          cp setup.py .local/qa-live/
+          python3 .local/qa-live/setup.py live
+          sed -i 's/^COMPOSE_PROJECT_NAME=.*/COMPOSE_PROJECT_NAME=lvqa39158/' .local/qa-live/.env
+          echo TLS_PORT=39158 >> .local/qa-live/.env
+          python3 tools/local_tls.py
+      - name: Verify administrator, source scope, delivery and revocation
+        run: |
+          docker compose --env-file .local/qa-live/.env -f compose.yaml -f compose.tls.yaml up -d --wait --build --wait-timeout 180
+          python3 tools/live_smoke.py
+      - name: Stop disposable Live
+        if: always() && hashFiles('.local/qa-live/.env') != ''
+        run: docker compose --env-file .local/qa-live/.env -f compose.yaml -f compose.tls.yaml down --volumes

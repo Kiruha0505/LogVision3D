@@ -15,14 +15,26 @@ REDIS = os.getenv("REDIS_URL", "redis://localhost:6379")
 DAYS = max(1, int(os.getenv("RETENTION_DAYS", "7")))
 REFRESH = max(3, int(os.getenv("REFRESH", "10")))
 bus = redis.Redis.from_url(REDIS, decode_responses=True)
-http = httpx.Client(
-    auth=("vision", os.getenv("CH_PASSWORD", "")), timeout=40
-)
+http = httpx.Client(auth=("vision", os.getenv("CH_PASSWORD", "")), timeout=40)
 STREAM = "logs_processing"
 CHANNEL = "cluster:updated"
 
 
+class ReadPressure(RuntimeError):
+    """The database refused a read because its memory budget was exhausted."""
+
+
 def query(sql, params=None, rows=None):
+    try:
+        return _execute(sql, params, rows)
+    except ReadPressure:
+        # A concurrent merge can temporarily exhaust the server budget.
+        # Retry SELECT once, using smaller blocks and a single thread.
+        time.sleep(0.15 + secrets.randbelow(151) / 1000)
+        return _execute(sql, params, rows, compact=True)
+
+
+def _execute(sql, params, rows, compact=False):
     data = ""
     if rows is not None:
         data = "\n".join(json.dumps(row, ensure_ascii=False) for row in rows)
@@ -30,13 +42,19 @@ def query(sql, params=None, rows=None):
         URL,
         params={
             "query": sql,
-            "max_threads": 2,
-            "max_block_size": 8192,
+            "max_threads": 1 if compact else 2,
+            "max_block_size": 2048 if compact else 8192,
             **{"param_" + k: v for k, v in (params or {}).items()},
         },
         content=data.encode(),
     )
     if not response.is_success:
+        if (
+            rows is None
+            and sql.lstrip().upper().startswith("SELECT ")
+            and response.headers.get("X-ClickHouse-Exception-Code") == "241"
+        ):
+            raise ReadPressure("ClickHouse read temporarily unavailable")
         raise RuntimeError(f"ClickHouse HTTP {response.status_code}")
     return [json.loads(line) for line in response.text.splitlines() if line]
 
@@ -59,6 +77,14 @@ def setup():
         conn.execute("""CREATE TABLE IF NOT EXISTS accounts (
                      id UUID PRIMARY KEY, username TEXT UNIQUE NOT NULL, salt BYTEA NOT NULL,
                      digest BYTEA NOT NULL, home UUID REFERENCES dashboards(id) ON DELETE SET NULL)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS incidents (
+            id UUID PRIMARY KEY, source JSONB UNIQUE NOT NULL, summary JSONB NOT NULL,
+            assignee UUID REFERENCES accounts(id) ON DELETE SET NULL,
+            resolved BOOLEAN NOT NULL DEFAULT FALSE, note TEXT NOT NULL DEFAULT '',
+            revision BIGINT NOT NULL DEFAULT 1, updated TIMESTAMPTZ NOT NULL DEFAULT now())""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS chart_templates (
+                     owner UUID PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+                     revision BIGINT NOT NULL, items JSONB NOT NULL)""")
         conn.execute("""ALTER TABLE dashboards ADD COLUMN IF NOT EXISTS owner UUID
                      REFERENCES accounts(id) ON DELETE CASCADE""")
         conn.execute("""ALTER TABLE accounts
@@ -82,6 +108,9 @@ def setup():
                      cluster_size INT NOT NULL DEFAULT 4, similarity REAL NOT NULL DEFAULT 0.44,
                      perplexity INT NOT NULL DEFAULT 6)""")
         conn.execute(
+            "ALTER TABLE runtime_settings ADD COLUMN IF NOT EXISTS important_services text[]"
+        )
+        conn.execute(
             "INSERT INTO runtime_settings(id,days) VALUES(1,%s) ON CONFLICT DO NOTHING",
             (DAYS,),
         )
@@ -90,6 +119,10 @@ def setup():
                      member UUID REFERENCES accounts(id) ON DELETE CASCADE,
                      role TEXT NOT NULL CHECK(role IN ('viewer','editor')),
                      PRIMARY KEY(dashboard,member))""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS ingest_sources (
+            id UUID PRIMARY KEY, label TEXT NOT NULL, services TEXT[] NOT NULL,
+            digest BYTEA UNIQUE, created TIMESTAMPTZ NOT NULL DEFAULT now(),
+            revoked TIMESTAMPTZ)""")
         conn.execute("""CREATE TABLE IF NOT EXISTS snapshots (
                      stamp BIGINT PRIMARY KEY, payload JSONB NOT NULL)""")
         conn.execute("""CREATE TABLE IF NOT EXISTS history (
@@ -121,10 +154,20 @@ def settings(conn=None):
         with psycopg.connect(PG) as session:
             return settings(session)
     row = conn.execute(
-        "SELECT days,cluster_size,round(similarity::numeric,2),perplexity FROM runtime_settings WHERE id=1"
+        "SELECT days,cluster_size,round(similarity::numeric,2),perplexity,important_services FROM runtime_settings WHERE id=1"
     ).fetchone()
     return dict(
-        days=row[0], cluster_size=row[1], similarity=float(row[2]), perplexity=row[3]
+        days=row[0],
+        cluster_size=row[1],
+        similarity=float(row[2]),
+        perplexity=row[3],
+        important_services=row[4]
+        if row[4] is not None
+        else (
+            []
+            if os.getenv("LOGVISION_MODE") == "live"
+            else ["auth", "database", "payment"]
+        ),
     )
 
 
@@ -145,9 +188,9 @@ def save(snapshot, days=DAYS):
             (snapshot["stamp"] - days * 86400000,),
         )
     with bus.pipeline() as p:
-        p.set("snapshot", payload).delete("error").publish(
-            CHANNEL, snapshot["stamp"]
-        ).execute()
+        p.set("snapshot", payload).set("analysis:stamp", snapshot["stamp"]).delete(
+            "error"
+        ).publish(CHANNEL, snapshot["stamp"]).execute()
 
 
 def snapshot(stamp=None):
