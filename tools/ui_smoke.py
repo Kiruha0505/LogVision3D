@@ -39,6 +39,14 @@ with sync_playwright() as pw:
     p.locator(".critical-link").wait_for()
     p.locator(".incident").first.wait_for()
     p.locator("canvas").first.wait_for()
+    for family in ("Manrope Variable", "JetBrains Mono"):
+        assert p.evaluate(
+            """async family => {
+                const fonts = await document.fonts.load('400 14px "' + family + '"', 'Сбой 123');
+                return fonts.length > 0 && fonts.every(font => font.status === 'loaded');
+            }""",
+            family,
+        ), family
     sky = p.locator(".sky")
     sky.focus()
     for key in ("ArrowRight", "=", "Home"):

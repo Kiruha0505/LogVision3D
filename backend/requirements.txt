@@ -1,11 +1,11 @@
-fastapi==0.121.3
+fastapi==0.168.5
 uvicorn[standard]==0.58.0
 httpx==0.29.0
-pydantic==2.12.4
-redis==6.4.0
-psycopg[binary]==3.2.12
+pydantic==2.14.4
+redis==8.2.1
+psycopg[binary]==3.3.11
 numpy==2.5.5
 scikit-learn==1.10.0
 onnxruntime==1.23.2
-tokenizers==0.22.1
+tokenizers==1.0.1
 pytest==9.2.0

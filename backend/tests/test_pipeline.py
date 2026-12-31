@@ -75,7 +75,12 @@ def test_real_model():
     pairs = [(text, i) for i, t in enumerate(TOPICS.values()) for text in t[3]] + [
         (t, -1) for t in RARE
     ]
-    x = Encoder().encode([t for t, _ in pairs])
+    encoder = Encoder()
+    short, long = encoder.tokenizer.encode_batch(["Ошибка доступа", "timeout " * 500])
+    assert len(short.ids) == len(long.ids) == 128
+    assert short.attention_mask[-1] == 0 and short.ids[-1] == 1
+    assert all(long.attention_mask)
+    x = encoder.encode([t for t, _ in pairs])
     assert x.shape == (len(pairs), 384)
     assert np.allclose(np.linalg.norm(x, axis=1), 1)
     xyz, groups, scores = compare(x, [i for _, i in pairs])
