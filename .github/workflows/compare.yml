@@ -21,14 +21,11 @@ jobs:
         run: |
           docker build -t previous baseline/backend
           docker build -t candidate backend
-      - name: Compare on the same host
+          cp backend/requirements.txt baseline/backend/requirements.txt
+          docker build -t runtimeonly baseline/backend
+      - name: Separate runtime and interpreter changes
         run: |
           lscpu | grep 'Model name'
-          nproc
-          for cores in 4 2; do
-            echo "RESULT CPU quota $cores"
-            for run in previous1 candidate1 candidate2 previous2; do
-              docker run --rm --network none --cpus=$cores --memory=3g -i "${run%?}" python - < probe.py > "$run.json"
-            done
-            python3 report.py
+          for image in previous runtimeonly candidate candidate runtimeonly previous; do
+            docker run --rm --network none --cpus=4 --memory=3g -i "$image" python - < isolate.py
           done
