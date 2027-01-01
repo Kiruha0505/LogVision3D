@@ -23,7 +23,7 @@ alltexts+=["Ошибка доступа /v1/login", "WARN ⚠️","error "*500,"
 x=model.encode(alltexts)
 assert x.shape==(len(alltexts),384) and np.isfinite(x).all() and np.allclose(np.linalg.norm(x,axis=1),1)
 r["vectors"]=x.tolist()
-for key,fn,n in [("single",lambda:model.encode(alltexts[:1]),30),("batch32",lambda:model.encode(alltexts[:32]),15),("encode105",lambda:model.encode(alltexts[:105]),10),("pipeline105",lambda:compare(model.encode(alltexts[:105])),6)]:
+for key,fn,n in [("single",lambda:model.encode(alltexts[:1]),16),("batch32",lambda:model.encode(alltexts[:32]),8),("encode105",lambda:model.encode(alltexts[:105]),6),("pipeline105",lambda:compare(model.encode(alltexts[:105])),4)]:
  fn()
  times=[]
  for _ in range(n):

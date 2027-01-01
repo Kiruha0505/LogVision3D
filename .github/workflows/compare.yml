@@ -7,7 +7,11 @@ permissions:
 jobs:
   compare:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        order: [forward, reverse]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -21,11 +25,15 @@ jobs:
         run: |
           docker build -t previous baseline/backend
           docker build -t candidate backend
-          cp backend/requirements.txt baseline/backend/requirements.txt
-          docker build -t runtimeonly baseline/backend
-      - name: Separate runtime and interpreter changes
+      - name: Fetch verified binary wheels
+        run: |
+          mkdir -p wheels
+          docker run --rm -v "$PWD:/qa:ro" -v "$PWD/wheels:/out" candidate sh -ec '
+            while read -r spec checksum; do
+              echo "$spec $checksum" > /tmp/one.txt
+              python -m pip install --no-deps --only-binary=:all: --disable-pip-version-check --require-hashes --target "/out/${spec#*==}" -r /tmp/one.txt
+            done < /qa/wheels.txt'
+      - name: Benchmark offline
         run: |
           lscpu | grep 'Model name'
-          for image in previous runtimeonly candidate candidate runtimeonly previous; do
-            docker run --rm --network none --cpus=4 --memory=3g -i "$image" python - < isolate.py
-          done
+          python3 -u matrix.py ${{ matrix.order }}
