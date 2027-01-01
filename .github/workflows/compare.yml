@@ -24,6 +24,11 @@ jobs:
       - name: Compare on the same host
         run: |
           lscpu | grep 'Model name'
-          for image in candidate previous; do
-            docker run --rm --network none --cpus=2 --memory=3g -i "$image" python - < tune.py
+          nproc
+          for cores in $(seq 2 2 $(nproc) | head -2); do
+            echo "RESULT CPU quota $cores"
+            for run in previous1 candidate1 candidate2 previous2; do
+              docker run --rm --network none --cpus=$cores --memory=3g -i "${run%?}" python - < probe.py > "$run.json"
+            done
+            python3 report.py
           done

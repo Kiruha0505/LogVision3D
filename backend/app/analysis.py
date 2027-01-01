@@ -22,7 +22,7 @@ class Encoder:
         tokenizer.padding = Padding(pad_id=1, pad_token="<pad>")
         self.tokenizer = tokenizer.compile()
         options = ort.SessionOptions()
-        options.intra_op_num_threads = 4
+        options.intra_op_num_threads = 2
         self.model = ort.InferenceSession(
             str(directory / "model_quint8_avx2.onnx"),
             options,
