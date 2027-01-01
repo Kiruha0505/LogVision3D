@@ -1,0 +1,30 @@
+name: Compare MiniLM runtimes
+on:
+  push:
+    branches: [qa/minilm314]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 77faa7a7cad4d9990bc68ca03a8bee6a69d3e213
+          path: baseline
+          persist-credentials: false
+      - name: Build both versions
+        run: |
+          docker build -t previous baseline/backend
+          docker build -t candidate backend
+      - name: Compare on the same host
+        run: |
+          lscpu | grep 'Model name'
+          for run in previous1 candidate1 candidate2 previous2; do
+            docker run --rm --network none --cpus=2 --memory=3g -i ${run%?} python - < probe.py > "$run.json"
+          done
+          python3 report.py
