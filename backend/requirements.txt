@@ -6,6 +6,6 @@ redis==8.2.1
 psycopg[binary]==3.3.11
 numpy==2.5.5
 scikit-learn==1.10.0
-onnxruntime==1.32.0
+onnxruntime==1.24.4
 tokenizers==1.0.1
 pytest==9.2.0
