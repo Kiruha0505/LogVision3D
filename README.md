@@ -3,7 +3,7 @@
   <a href="https://github.com/Kiruha0505/LogVision3D/actions/workflows/ci.yml"><img src="https://github.com/Kiruha0505/LogVision3D/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="https://github.com/Kiruha0505/LogVision3D/releases"><img src="https://img.shields.io/github/v/release/Kiruha0505/LogVision3D?include_prereleases&amp;color=168477" alt="Release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-168477" alt="MIT"></a>
-  <img src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&amp;logoColor=white" alt="Python 3.12">
+  <img src="https://img.shields.io/badge/Python-3.14-3776AB?logo=python&amp;logoColor=white" alt="Python 3.14">
   <img src="https://img.shields.io/badge/React-19-172536?logo=react" alt="React 19">
   <img src="https://img.shields.io/badge/Docker-Compose-1866cb?logo=docker&amp;logoColor=white" alt="Docker Compose">
 </p>

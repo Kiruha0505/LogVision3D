@@ -1,5 +1,6 @@
 """Кластеризация уникальных шаблонов. Частота учитывается при оценке инцидента."""
 
+import os
 import re
 import time
 from pathlib import Path
@@ -9,6 +10,18 @@ from sklearn.cluster import HDBSCAN
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.manifold import TSNE
 from sklearn.metrics import adjusted_rand_score, silhouette_score
+
+
+def inference_threads(cpu_max=Path("/sys/fs/cgroup/cpu.max")):
+    """Respect CPU affinity and the cgroup v2 quota, up to four CPU threads."""
+    limit = min(4, os.process_cpu_count() or 1)
+    try:
+        quota, period = cpu_max.read_text(encoding="ascii").split()
+        if quota != "max":
+            limit = min(limit, max(1, int(quota) // int(period)))
+    except (OSError, ValueError, ZeroDivisionError):
+        pass
+    return limit
 
 
 class Encoder:
@@ -22,7 +35,7 @@ class Encoder:
         tokenizer.padding = Padding(pad_id=1, pad_token="<pad>")
         self.tokenizer = tokenizer.compile()
         options = ort.SessionOptions()
-        options.intra_op_num_threads = 4
+        options.intra_op_num_threads = inference_threads()
         self.model = ort.InferenceSession(
             str(directory / "model_quint8_avx2.onnx"),
             options,
