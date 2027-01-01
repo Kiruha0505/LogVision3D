@@ -11,27 +11,34 @@ from statistics import median
 import gc
 texts=[s for topic in TOPICS.values() for s in topic[3]]+RARE+[s for group in EXTRA for s in group]
 clock=time.perf_counter
-original=onnxruntime.SessionOptions
-first=None
-for threads,spin,level in [(4,True,None),(2,True,None),(1,True,None),(2,False,None),(4,False,None),(2,True,"ORT_ENABLE_EXTENDED"),(2,True,"ORT_ENABLE_BASIC")]:
- def options():
-  config=original()
-  if not spin:config.add_session_config_entry("session.intra_op.allow_spinning","0")
-  if level:config.graph_optimization_level=getattr(onnxruntime.GraphOptimizationLevel,level)
-  return config
- onnxruntime.SessionOptions=options
- src=Path("app/analysis.py").read_text().replace("num_threads = 4","num_threads = "+str(threads))
- ns={"__name__":"testencoder","__file__":"/srv/app/analysis.py"}
- exec(src,ns)
- model=ns["Encoder"]()
- x=model.encode(texts)
- if first is None:first=x
- t0=clock()
+
+from collections import Counter
+import os
+src=Path("app/analysis.py").read_text().replace("num_threads = 4","num_threads = 2")
+ns={"__name__":"testencoder","__file__":"/srv/app/analysis.py"}
+exec(src,ns)
+model=ns["Encoder"]()
+def encode(batch,sort):
+ order=list(range(len(texts)))
+ if sort:
+  order.sort(key=lambda i:len(texts[i]))
+ x=np.concatenate([model.encode([texts[i] for i in order[o:o+batch]]) for o in range(0,len(order),batch)])
+ return x[np.argsort(order)]
+ref=encode(32,False)
+for batch,sort in [(32,False),(32,True),(16,True),(8,True),(4,True),(1,False)]:
  times=[]
- for _ in range(8):
+ for _ in range(5):
   t=clock()
-  model.encode(texts)
+  x=encode(batch,sort)
   times.append(round((clock()-t)*1000,1))
- print("TUNE",onnxruntime.__version__,threads,spin,level,"diff",float(abs(x-first).max()),"median",median(times),"ms",times,flush=True)
- del model
- gc.collect()
+ print("TUNE",onnxruntime.__version__,batch,sort,"cos",np.min(np.sum(ref*x,axis=1)),"median",median(times),"ms",times,flush=True)
+opt=onnxruntime.SessionOptions()
+opt.intra_op_num_threads=2
+opt.enable_profiling=True
+model.model=onnxruntime.InferenceSession("model/model_quint8_avx2.onnx",opt,providers=["CPUExecutionProvider"])
+for _ in range(4):model.encode(texts[:32])
+prof=json.load(open(model.model.end_profiling()))
+c=Counter()
+for record in prof:
+ if record.get("cat")=="Node":c[record["args"].get("op_name")]+=record["dur"]
+print("PROFILE",c.most_common(9))
