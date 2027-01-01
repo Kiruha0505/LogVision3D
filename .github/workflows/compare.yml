@@ -25,7 +25,7 @@ jobs:
         run: |
           lscpu | grep 'Model name'
           nproc
-          for cores in $(seq 2 2 $(nproc) | head -2); do
+          for cores in 4 2; do
             echo "RESULT CPU quota $cores"
             for run in previous1 candidate1 candidate2 previous2; do
               docker run --rm --network none --cpus=$cores --memory=3g -i "${run%?}" python - < probe.py > "$run.json"

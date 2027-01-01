@@ -3,7 +3,7 @@ def group(name):
  return [json.load(open(name+str(i)+".json")) for i in [1,2]]
 a,b=group("previous"),group("candidate")
 for runs in (a,b):
- print("RESULT versions",runs[0]["python"],runs[0]["ort"],"init_ms",[round(r["init"]) for r in runs],"peak_MiB",[round(r["rss"]) for r in runs])
+ print("RESULT versions",runs[0]["python"],runs[0]["ort"],"threads",runs[0]["threads"],"init_ms",[round(r["init"]) for r in runs],"peak_MiB",[round(r["rss"]) for r in runs])
  for key in runs[0]["perf"]:
   v=sorted(runs[0]["perf"][key]+runs[1]["perf"][key])
   print("RESULT",key,len(v),"median",round(statistics.median(v),2),"p95",v[math.ceil(.95*len(v))-1],"rounds",[round(statistics.median(r["perf"][key]),2) for r in runs])

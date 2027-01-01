@@ -9,7 +9,7 @@ for key,digest in HASHES.items():
 clock=time.perf_counter
 t=clock()
 model=Encoder()
-r=dict(python=sys.version.split()[0],ort=onnxruntime.__version__,init=1000*(clock()-t),samples={},perf={})
+r=dict(threads=model.model.get_session_options().intra_op_num_threads,python=sys.version.split()[0],ort=onnxruntime.__version__,init=1000*(clock()-t),samples={},perf={})
 alltexts=[]
 for name,topics,noise in [("demo",[v[3] for v in TOPICS.values()],RARE),("extra",EXTRA,[])]:
  pairs=[(s,i) for i,group in enumerate(topics) for s in group]+[(s,-1) for s in noise]
