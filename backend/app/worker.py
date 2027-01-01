@@ -28,16 +28,25 @@ def select_templates(data, limit=1500):
     return top, [[*k, n] for k, n in excluded.items()]
 
 
+def embedding_prefix(model: Path, runtime: str, tokenizer: str) -> str:
+    """Keep cached embeddings isolated across inference and tokenizer upgrades."""
+    digest = hashlib.sha256(
+        f"normalizer-v1:mean-pooling-128:ort={runtime}:tokenizers={tokenizer}:".encode()
+    )
+    for name in ("model_quint8_avx2.onnx", "tokenizer.json"):
+        with (model / name).open("rb") as f:
+            digest.update(hashlib.file_digest(f, "sha256").digest())
+    return digest.hexdigest()[:20] + ":"
+
+
 class Analyzer:
     def __init__(self):
+        import onnxruntime
+        import tokenizers
+
         self.encoder = Encoder()
-        # Namespace the embedding cache without modifying existing log keys.
         model = Path(__file__).resolve().parents[1] / "model"
-        digest = hashlib.sha256(b"normalizer-v1:mean-pooling-128:")
-        for name in ("model_quint8_avx2.onnx", "tokenizer.json"):
-            with (model / name).open("rb") as f:
-                digest.update(hashlib.file_digest(f, "sha256").digest())
-        self.prefix = digest.hexdigest()[:20] + ":"
+        self.prefix = embedding_prefix(model, onnxruntime.__version__, tokenizers.__version__)
         self.vectors = {}
         self.last = None
         self.groups = {}
