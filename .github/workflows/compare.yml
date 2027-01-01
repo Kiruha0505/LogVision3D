@@ -24,7 +24,6 @@ jobs:
       - name: Compare on the same host
         run: |
           lscpu | grep 'Model name'
-          for run in previous1 candidate1 candidate2 previous2; do
-            docker run --rm --network none --cpus=2 --memory=3g -i ${run%?} python - < probe.py > "$run.json"
+          for image in candidate previous; do
+            docker run --rm --network none --cpus=2 --memory=3g -i "$image" python - < tune.py
           done
-          python3 report.py
